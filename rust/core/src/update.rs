@@ -313,7 +313,7 @@ mod tests {
             "versionName": "1.0.3",
             "versionCode": 59,
             "applicationId": APP,
-            "flavor": "leanback",
+            "flavor": "mobile",
             "packages": [
                 {"abi": "arm64-v8a", "file": "app-arm64.apk", "bytes": 10, "sha256": HASH},
                 {"abi": "armeabi-v7a", "file": "app-arm32.apk", "bytes": 20, "sha256": HASH}
@@ -337,7 +337,7 @@ mod tests {
             ],
             "manifestJson": text,
             "appId": APP,
-            "flavor": "leanback",
+            "flavor": "mobile",
             "sdk": 30,
             "abis": ["arm64-v8a", "armeabi-v7a"]
         });
@@ -366,7 +366,7 @@ mod tests {
         let value = selected(&manifest());
         assert_eq!(value["schemaVersion"], 1);
         assert_eq!(value["packageName"], APP);
-        assert_eq!(value["flavor"], "leanback");
+        assert_eq!(value["flavor"], "mobile");
         assert_eq!(value["versionCode"], 59);
         assert_eq!(value["versionName"], "1.0.3");
         assert_eq!(value["minSdk"], 23);

@@ -16,10 +16,10 @@
 python scripts/check.py --with-apks
 ```
 
-统一入口会运行 JVM 回归（TV 应用和 catvod 模块）、mobile 编译，`service`、`service/aliyun_fc`、`service/update_mirror` 三组服务端测试和 `scripts` 里发版脚本的测试，并核对 `AGENTS.md` 没有超过 32 KiB（Codex 只读前 32 KiB，超出的部分不提示直接丢掉）。加 `--offline` 可只用已缓存的 Gradle 依赖；不加 `--with-apks` 时不打包 APK。也可分别执行：
+统一入口会运行 JVM 回归（mobile 应用和 catvod 模块）、mobile 编译，`service`、`service/aliyun_fc`、`service/update_mirror` 三组服务端测试和 `scripts` 里发版脚本的测试，并核对 `AGENTS.md` 没有超过 32 KiB（Codex 只读前 32 KiB，超出的部分不提示直接丢掉）。加 `--offline` 可只用已缓存的 Gradle 依赖；不加 `--with-apks` 时不打包 APK。也可分别执行：
 
 ```powershell
-.\gradlew.bat :app:testLeanbackDebugUnitTest :app:assembleLeanbackDebug :app:assembleMobileDebug --console=plain
+.\gradlew.bat :app:testMobileDebugUnitTest :app:assembleMobileDebug --console=plain
 python -m unittest discover -s service -v
 python -m unittest discover -s service/aliyun_fc -v
 python -m unittest discover -s service/update_mirror -v
@@ -28,13 +28,13 @@ python -m unittest discover -s scripts -v
 
 **GitHub 自动检查（CI）**：[.github/workflows/check.yml](../.github/workflows/check.yml) 在推送到 `main` 和每个拉取请求（PR）时，于 GitHub 的 Ubuntu 机器上装 JDK 21、Python 3.10、Android platform 37 和 build-tools 36.0.0，用 `prepare_media.py` 准备 Media3 源码（放在检出目录之外，并缓存）。只经过 `prepare_media.py`、没导入原生库的 Media3 目录缺少 `decoder_ffmpeg` 的 `native-dependencies.properties`，Media3 的 Gradle 无法完成配置；CI 会写一个只含 `android.ndk.version` 的占位文件代替，再用 `build_media3.py` 打出 Media3 包（同样缓存，`--check` 通过时跳过构建；包里没有原生库），然后运行 `python scripts/check.py`。失败时，Gradle 的「What went wrong」和失败的测试会写进检查注释，不登录也能看到。只改 `.md` 或 `docs/` 的 PR 也会有一次检查（`main` 要求它通过），但只核对 `AGENTS.md` 的大小，跳过构建和测试；直接推到 `main` 的纯文档提交不运行。也可在 GitHub 的 Actions 页手动运行。它不用任何密钥，不签名、不打包 APK、不编译 MPV/FFmpeg 原生库，也不碰设备，所以播放和界面仍要在雷电上实测。失败时测试报告作为 `test-reports` 附件保留 7 天。
 
-输出在 `app/build/outputs/apk/{leanback,mobile}/debug/`。两个 UI 构建目前使用相同包名，不应同机同时安装；切换测试安装覆盖前保存所需测试数据。
+输出在 `app/build/outputs/apk/mobile/debug/`。切换测试安装覆盖前保存所需测试数据。
 
 模拟器原生 x86_64 回归：
 
 ```powershell
-.\gradlew.bat -PtestAbi=x86_64 :app:assembleLeanbackDebug
-python scripts/emulator.py install -r app/build/outputs/apk/leanback/debug/app-leanback-x86_64-debug.apk
+.\gradlew.bat -PtestAbi=x86_64 :app:assembleMobileDebug
+python scripts/emulator.py install -r app/build/outputs/apk/mobile/debug/app-mobile-x86_64-debug.apk
 python scripts/emulator.py shell am start -n com.yingshi.player/com.fongmi.android.tv.ui.activity.HomeActivity
 python scripts/ui.py
 ```
@@ -64,27 +64,27 @@ python scripts/release.py publish    # 把 Release/<版本>/ 发布到 GitHub，
 下面是脚本替你执行的各个步骤，需要单独做某一步或排查问题时参考。只构建：
 
 ```powershell
-.\gradlew.bat :app:assembleLeanbackRelease "-PappVersionCode=127" "-PappVersionName=3.7.1"
+.\gradlew.bat :app:assembleMobileRelease "-PappVersionCode=127" "-PappVersionName=3.7.1"
 ```
 
 **安装包里的原生库是压缩存放的**（2026-12-05 起，`app/build.gradle` 的 `useLegacyPackaging`）。3.6.11 的 arm64 包 99 MB 里有 74.6 MB 是未压缩的原生库（MPV、FFmpeg、Python、迅雷等），压缩后约 33 MB，下载量大约减半；代价是系统安装时要把它们解压出来，装好后比原来多占约 30 MB 存储，安装也稍慢。3.6.12 是第一个这样打的包：arm64 52.1 MB、armv7 49.4 MB（3.6.11 是 99.0 MB 和 83.1 MB）；在雷电上覆盖升级 3.6.11 和全新安装都正常，原生库解压出 21 个文件共 71 MB，安装目录 134 MB（同一设备上 3.6.11 是 179 MB，并没有像估算的那样变大，原因没有查）。**存储紧张的盒子和真电视还没有试过。**要对比旧方式，构建时加 `-PstoredNativeLibs`。
 
-应用从 [GitHub 最新正式 Release](https://github.com/LuckyWDGS/YingShiCang/releases/latest) 检查更新，使用 Release 正文作为更新说明。构建带有更新镜像地址时（3.6.11 起），检查、取清单和下载安装包每一步都先问镜像，失败再问 GitHub 官方主机；没有镜像地址的构建只连 GitHub，3.6.2–3.6.10 也只连 GitHub。镜像里放的是 GitHub 自己的版本信息和附件（见[更新镜像](../service/update_mirror/README.md)），所以版本、清单和安装包仍按 GitHub 声明的大小和 SHA-256 校验，安装前核对签名。
+应用从 [GitHub 最新正式 Release](https://github.com/nmyth/yingshi/releases/latest) 检查更新，使用 Release 正文作为更新说明。构建带有更新镜像地址时（3.6.11 起），检查、取清单和下载安装包每一步都先问镜像，失败再问 GitHub 官方主机；没有镜像地址的构建只连 GitHub，3.6.2–3.6.10 也只连 GitHub。镜像里放的是 GitHub 自己的版本信息和附件（见[更新镜像](../service/update_mirror/README.md)），所以版本、清单和安装包仍按 GitHub 声明的大小和 SHA-256 校验，安装前核对签名。
 
 镜像地址取自未跟踪的 `r2-mirror.properties` 里的 `r2.publicUrl`（模板 `r2-mirror.example.properties`），或构建时加 `-PupdateMirrorUrl=...`（优先）；同一文件里的密钥只给同步脚本用，不会进入 App。**正式构建前确认主目录有这个文件**，否则打出的包只连 GitHub。自定义更新清单已从 App 移除，`local.properties` 里的 `ysc.updateMirror*`（已停用的旧 VPS 镜像）不再被构建读取。
 
 启动时只在后台检查一次：有新版本时主页快捷按钮一行的末尾（「设置」后面）多出一个只有图标的更新按钮（圆环里一个向上的箭头，底色和焦点框与其他快捷按钮相同），没有新版本时不显示；点它弹出更新窗口并自动开始下载，按返回或「取消」即停止（3.6.7 是「设置」按钮后面的「新版本」标签，3.6.8 起改为独立图标，3.6.10 起是现在的样式）。第一次发现该版本时屏幕底部提示一次「发现新版本 X，按主页的「更新」即可更新」。设置页仍直接停在「关于与更新」并聚焦「版本更新」，这一行显示当前版本和带新版本号的标签，点它检查并弹出同一个更新窗口，需要再按「下载并安装」。只有 Release 声明的 `ysc-min-version` 高于本机版本时，启动才直接弹出更新窗口。
 
-以上命令对应当前本地源码 3.7.1 / code127；以后每次发版继续递增 `versionCode` 和 `versionName`，沿用相同正式签名。Gradle 构建不会生成 GitHub 聚合清单；将已签名的两个 TV APK 放进新的发布目录，再运行生成器：
+以上命令对应当前本地源码 3.7.1 / code127；以后每次发版继续递增 `versionCode` 和 `versionName`，沿用相同正式签名。Gradle 构建不会生成 GitHub 聚合清单；将已签名的两个手机 APK 放进新的发布目录，再运行生成器：
 
 ```powershell
 New-Item -ItemType Directory -Path Release/3.7.1
-Copy-Item -LiteralPath app/build/outputs/apk/leanback/release/leanback-arm64_v8a.apk -Destination Release/3.7.1/yingshi-3.7.1-tv-arm64-v8a.apk
-Copy-Item -LiteralPath app/build/outputs/apk/leanback/release/leanback-armeabi_v7a.apk -Destination Release/3.7.1/yingshi-3.7.1-tv-armeabi-v7a.apk
-python scripts/github_release_manifest.py --arm64 Release/3.7.1/yingshi-3.7.1-tv-arm64-v8a.apk --armv7 Release/3.7.1/yingshi-3.7.1-tv-armeabi-v7a.apk --output Release/3.7.1/release-manifest.json
+Copy-Item -LiteralPath app/build/outputs/apk/mobile/release/mobile-arm64_v8a.apk -Destination Release/3.7.1/yingshi-3.7.1-mobile-arm64-v8a.apk
+Copy-Item -LiteralPath app/build/outputs/apk/mobile/release/mobile-armeabi_v7a.apk -Destination Release/3.7.1/yingshi-3.7.1-mobile-armeabi-v7a.apk
+python scripts/github_release_manifest.py --arm64 Release/3.7.1/yingshi-3.7.1-mobile-arm64-v8a.apk --armv7 Release/3.7.1/yingshi-3.7.1-mobile-armeabi-v7a.apk --output Release/3.7.1/release-manifest.json
 ```
 
-生成器需要 Python 3.10+、Java 和 Android SDK build-tools。默认从 `ANDROID_HOME` / `ANDROID_SDK_ROOT` 选择最新稳定 build-tools，从 `JAVA_HOME` / `PATH` 找 Java；可用 `--sdk` 或 `--aapt`、`--apksigner-jar`、`--java` 显式指定工具。它实际检查包名、两个 TV 架构、正式签名及非 debug、相同版本与最低系统要求，读取真实大小和 SHA-256，只生成本地清单。默认拒绝覆盖已有清单；仅重新生成尚未发布的本地清单时使用 `--overwrite`。APK 在生成清单后不得修改或改名。
+生成器需要 Python 3.10+、Java 和 Android SDK build-tools。默认从 `ANDROID_HOME` / `ANDROID_SDK_ROOT` 选择最新稳定 build-tools，从 `JAVA_HOME` / `PATH` 找 Java；可用 `--sdk` 或 `--aapt`、`--apksigner-jar`、`--java` 显式指定工具。它实际检查包名、两个 ARM 架构、正式签名及非 debug、相同版本与最低系统要求，读取真实大小和 SHA-256，只生成本地清单。默认拒绝覆盖已有清单；仅重新生成尚未发布的本地清单时使用 `--overwrite`。APK 在生成清单后不得修改或改名。
 
 GitHub 发版流程：
 
@@ -104,7 +104,7 @@ GitHub 发版流程：
 
 所有附件名（包括额外说明文件）只能使用 ASCII 字母、数字、点、下划线、连字符，首字符必须是字母或数字，总长不超过200，且不能含 `..`。附件必须非空、上传完成，单文件不超过300MB；例如可用 `INSTALL.txt`，不要使用中文附件名。
 
-提交代码或 `git push` 本身不会发布 APK。仓库没有自动发布流程；需要按上述流程在 [GitHub Releases](https://github.com/LuckyWDGS/YingShiCang/releases) 发布，也可以用 GitHub CLI：`gh release create v3.7.1 --verify-tag --title "影视 3.7.1" --notes-file Release/3.7.1/RELEASE_NOTES.md --latest` 后面加两个 APK 和 `release-manifest.json`。此聚合生成器面向 TV `leanback`，不能用作手机版更新清单。
+提交代码或 `git push` 本身不会发布 APK。仓库没有自动发布流程；需要按上述流程在 [GitHub Releases](https://github.com/nmyth/yingshi/releases) 发布，也可以用 GitHub CLI：`gh release create v3.7.1 --verify-tag --title "影视 3.7.1" --notes-file Release/3.7.1/RELEASE_NOTES.md --latest` 后面加两个 APK 和 `release-manifest.json`。此聚合生成器面向手机版 `mobile`。
 
 应用内更新从 1.0.7 起提供（更早的版本需手动安装一次新版）。设备按支持的 ABI 顺序选择附件；发现更高 `versionCode` 才提示更新。用户确认后显示下载进度，核验 APK 的版本、包名、大小、SHA-256、系统要求及当前签名，再由 Android 系统确认安装。Android 8 及以上首次更新可能需要允许此应用安装未知来源，返回应用后继续。
 

@@ -109,7 +109,7 @@
 
 | 目录 | 内容 |
 | --- | --- |
-| `app` | 应用本体；`leanback` 为电视版，`mobile` 为手机版，`main` 为共用代码 |
+| `app` | 应用本体；`mobile` 为手机版，`main` 为共用代码 |
 | `catvod` / `quickjs` / `chaquo` | Java、JavaScript、Python 站源插件的运行环境 |
 | `scripts` | 依赖准备、统一检查、模拟器验证、发版脚本和清单生成 |
 | `service` | 日志接收服务；更新镜像的同步脚本（把 GitHub Release 复制到 Cloudflare R2） |
@@ -120,7 +120,7 @@
 ```bash
 python scripts/prepare_media.py      # 下载并校验 Media3 1.11.1 源码和本项目补丁
 python scripts/check.py              # JVM 测试、手机版编译和服务端测试
-./gradlew :app:assembleLeanbackDebug # 电视版调试包
+./gradlew :app:assembleMobileDebug # 手机版调试包
 ```
 
 正式包需要配置签名。环境配置、模拟器验证、签名和 GitHub 发版流程见[构建说明](docs/build.md)；原生播放器（MPV / FFmpeg）的重编步骤见 [scripts/native/README.md](scripts/native/README.md)。

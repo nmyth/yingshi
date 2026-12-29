@@ -3755,56 +3755,6 @@ public final class RustCore {
         }
     }
 
-    /** TV danmaku scroll-area cap, or NaN for a Java fallback. */
-    public static float danmakuTvScrollAreaRatio(float value) {
-        if (!LOADED) return Float.NaN;
-        try {
-            return nativeDanmakuTvScrollAreaRatio(value);
-        } catch (Throwable error) {
-            return Float.NaN;
-        }
-    }
-
-    /** TV danmaku minimum duration, or Long.MIN_VALUE for a Java fallback. */
-    public static long danmakuTvDurationMs(long value) {
-        if (!LOADED) return Long.MIN_VALUE;
-        try {
-            return nativeDanmakuTvDurationMs(value);
-        } catch (Throwable error) {
-            return Long.MIN_VALUE;
-        }
-    }
-
-    /** TV danmaku minimum text scale, or NaN for a Java fallback. */
-    public static float danmakuTvTextScale(float value) {
-        if (!LOADED) return Float.NaN;
-        try {
-            return nativeDanmakuTvTextScale(value);
-        } catch (Throwable error) {
-            return Float.NaN;
-        }
-    }
-
-    /** TV danmaku minimum transparency, or NaN for a Java fallback. */
-    public static float danmakuTvTransparency(float value) {
-        if (!LOADED) return Float.NaN;
-        try {
-            return nativeDanmakuTvTransparency(value);
-        } catch (Throwable error) {
-            return Float.NaN;
-        }
-    }
-
-    /** TV danmaku line cap, or Integer.MIN_VALUE for a Java fallback. */
-    public static int danmakuTvLineCap(int lines, int max) {
-        if (!LOADED) return Integer.MIN_VALUE;
-        try {
-            return nativeDanmakuTvLineCap(lines, max);
-        } catch (Throwable error) {
-            return Integer.MIN_VALUE;
-        }
-    }
-
     /** Bounded video-effect preset, or Integer.MIN_VALUE for a Java fallback. */
     public static int videoEffectPreset(int value) {
         if (!LOADED) return Integer.MIN_VALUE;

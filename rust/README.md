@@ -220,7 +220,7 @@ powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 
 ```powershell
 $env:JAVA_HOME='D:\Tools\jdk-21'
-.\gradlew.bat :app:assembleMobileDebug :app:assembleLeanbackDebug -PtestAbi=arm64-v8a
+.\gradlew.bat :app:assembleMobileDebug -PtestAbi=arm64-v8a
 ```
 
 ## Migration order
@@ -563,8 +563,7 @@ $env:JAVA_HOME='D:\Tools\jdk-21'
 113. Preload setting completion (done): worker bounds, stored size/time bounds and quantized
      byte/millisecond conversions move to Rust. Preference storage and switches stay in Java.
 114. Danmaku settings (done): text/transparency/stroke/projection bounds, timing and density
-     bounds, plus the leanback minimums, line caps and bottom-comment suppression move to Rust
-     with Java's NaN and signed-zero behavior. Preference storage, Android views and
+     bounds move to Rust with Java's NaN and signed-zero behavior. Preference storage, Android views and
      `DanmakuConfig.Builder` stay in Java because they own the settings and UI state.
 115. Video-effect settings (done): the 0..13 preset range and custom saturation, contrast,
      brightness, sharpness, shadow, gamma, hue and temperature bounds move to Rust with Java's

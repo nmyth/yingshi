@@ -9,7 +9,6 @@ annotation = "1.11.0"
 appcompat = "1.8.0"
 biometric = "1.1.0"
 desugar = "2.1.5"
-leanback = "1.2.0"
 lifecycleService = "2.11.1"
 media = "1.8.0"
 # Media3 with the FongMi overlay, built by scripts/build_media3.py into the repository settings.gradle names.
@@ -24,7 +23,6 @@ swiperefreshlayout = "1.2.0"
 viewpager2 = "1.1.0"
 
 androidGifDrawable = "1.2.32"
-androidautosize = "1.2.1"
 brotli = "0.1.2"
 commonsCompress = "1.28.0"
 customactivityoncrash = "2.4.0"
@@ -59,7 +57,6 @@ annotation = { group = "androidx.annotation", name = "annotation", version.ref =
 appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 desugar = { group = "com.android.tools", name = "desugar_jdk_libs_nio", version.ref = "desugar" }
-leanback = { group = "androidx.leanback", name = "leanback", version.ref = "leanback" }
 lifecycle-service = { group = "androidx.lifecycle", name = "lifecycle-service", version.ref = "lifecycleService" }
 media = { group = "androidx.media", name = "media", version.ref = "media" }
 media3-common = { group = "androidx.media3", name = "media3-common", version.ref = "media3" }
@@ -83,7 +80,6 @@ swiperefreshlayout = { group = "androidx.swiperefreshlayout", name = "swiperefre
 viewpager2 = { group = "androidx.viewpager2", name = "viewpager2", version.ref = "viewpager2" }
 
 android-gif-drawable = { group = "pl.droidsonroids.gif", name = "android-gif-drawable", version.ref = "androidGifDrawable" }
-androidautosize = { group = "com.github.JessYanCoding", name = "AndroidAutoSize", version.ref = "androidautosize" }
 brotli = { group = "org.brotli", name = "dec", version.ref = "brotli" }
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 customactivityoncrash = { group = "cat.ereza", name = "customactivityoncrash", version.ref = "customactivityoncrash" }

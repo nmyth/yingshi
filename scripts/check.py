@@ -27,9 +27,9 @@ def main():
     args = parser.parse_args()
     gradle = str(ROOT / ('gradlew.bat' if os.name == 'nt' else 'gradlew'))
     # catvod's own tests (the shared HTTP client: proxies, redirects) were never part of the check until 2026-11-28.
-    tasks = [':app:testLeanbackDebugUnitTest', ':catvod:testDebugUnitTest', ':app:compileMobileDebugJavaWithJavac']
+    tasks = [':app:testMobileDebugUnitTest', ':catvod:testDebugUnitTest', ':app:compileMobileDebugJavaWithJavac']
     if args.with_apks:
-        tasks += [':app:assembleLeanbackDebug', ':app:assembleMobileDebug']
+        tasks += [':app:assembleMobileDebug']
     commands = [[gradle, *tasks, '--console=plain', *(['--offline'] if args.offline else [])],
                 [sys.executable, '-m', 'unittest', 'discover', '-s', 'service', '-v'],
                 [sys.executable, '-m', 'unittest', 'discover', '-s', 'service/aliyun_fc', '-v'],

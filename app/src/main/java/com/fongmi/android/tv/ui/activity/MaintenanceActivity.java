@@ -26,7 +26,6 @@ public class MaintenanceActivity extends AppCompatActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if ("leanback".equals(BuildConfig.FLAVOR)) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true); scroll.setBackgroundColor(Color.rgb(16,23,32));
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);

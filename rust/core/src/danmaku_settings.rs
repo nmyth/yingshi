@@ -27,11 +27,6 @@ pub const MAX_MAX_SCROLL_LINES: i32 = 20;
 pub const MIN_MAX_FIXED_LINES: i32 = 0;
 pub const MAX_MAX_FIXED_LINES: i32 = 10;
 
-pub const TV_MIN_DURATION_MS: i64 = 12_000;
-pub const TV_MIN_TEXT_SCALE: f32 = 1.3;
-pub const TV_MAX_SCROLL_AREA_RATIO: f32 = 0.25;
-pub const TV_MIN_TRANSPARENCY: f32 = 0.15;
-
 fn java_max(left: f32, right: f32) -> f32 {
     if left.is_nan() || right.is_nan() {
         return f32::NAN;
@@ -140,31 +135,6 @@ pub fn scroll_gap_ratio(value: f32) -> f32 {
     clamp_f32(value, MIN_SCROLL_GAP_RATIO, MAX_SCROLL_GAP_RATIO)
 }
 
-pub fn tv_scroll_area_ratio(value: f32) -> f32 {
-    java_min(value, TV_MAX_SCROLL_AREA_RATIO)
-}
-
-pub fn tv_duration_ms(value: i64) -> i64 {
-    value.max(TV_MIN_DURATION_MS)
-}
-
-pub fn tv_text_scale(value: f32) -> f32 {
-    java_max(value, TV_MIN_TEXT_SCALE)
-}
-
-pub fn tv_transparency(value: f32) -> f32 {
-    java_max(value, TV_MIN_TRANSPARENCY)
-}
-
-/// Zero means "as many as fit", which the TV view caps at its own line limit.
-pub fn tv_line_cap(lines: i32, max: i32) -> i32 {
-    if lines == 0 {
-        max
-    } else {
-        lines.min(max)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,26 +186,6 @@ mod tests {
         assert_eq!(10, max_top_lines(20));
         assert_eq!(0, max_bottom_lines(-1));
         assert_eq!(10, max_bottom_lines(20));
-    }
-
-    #[test]
-    fn tv_overrides_keep_the_leanback_minimums_and_line_caps() {
-        assert_eq!(0.25, tv_scroll_area_ratio(0.9));
-        assert_eq!(0.1, tv_scroll_area_ratio(0.1));
-        assert!(tv_scroll_area_ratio(f32::NAN).is_nan());
-        assert_eq!(12_000, tv_duration_ms(8_000));
-        assert_eq!(15_000, tv_duration_ms(15_000));
-        assert_eq!(1.3, tv_text_scale(1.0));
-        assert_eq!(2.0, tv_text_scale(2.0));
-        assert!(tv_text_scale(f32::NAN).is_nan());
-        assert_eq!(0.15, tv_transparency(0.0));
-        assert_eq!(0.5, tv_transparency(0.5));
-        assert!(tv_transparency(f32::NAN).is_nan());
-        assert_eq!(4, tv_line_cap(0, 4));
-        assert_eq!(3, tv_line_cap(3, 4));
-        assert_eq!(4, tv_line_cap(6, 4));
-        assert_eq!(2, tv_line_cap(0, 2));
-        assert_eq!(2, tv_line_cap(5, 2));
     }
 
     #[test]

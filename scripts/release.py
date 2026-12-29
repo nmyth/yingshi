@@ -1,4 +1,4 @@
-"""Check, build and publish a formal TV release, in three steps that each stop at the first thing missing.
+"""Check, build and publish a formal mobile release, in three steps that each stop at the first thing missing.
 
     python scripts/release.py check              what a release needs, without building
     python scripts/release.py build              check, signed build, Release/<version>/ with the manifest
@@ -26,9 +26,9 @@ import zipfile
 import build_media3
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ABIS = {"arm64-v8a": "leanback-arm64_v8a.apk", "armeabi-v7a": "leanback-armeabi_v7a.apk"}
-APK_OUTPUT = "app/build/outputs/apk/leanback/release"
-MAPPING = "app/build/outputs/mapping/leanbackRelease/mapping.txt"
+ABIS = {"arm64-v8a": "mobile-arm64_v8a.apk", "armeabi-v7a": "mobile-armeabi_v7a.apk"}
+APK_OUTPUT = "app/build/outputs/apk/mobile/release"
+MAPPING = "app/build/outputs/mapping/mobileRelease/mapping.txt"
 MIN_VERSION = re.compile(r"<!--\s*ysc-min-version:\s*([0-9]+(?:\.[0-9]+){1,3})\s*-->")
 IMPORTANT = re.compile(r"<!--\s*ysc-important:\s*\S.*?-->", re.DOTALL)
 
@@ -157,7 +157,7 @@ def missing_addresses(apk, addresses):
 
 
 def release_names(version):
-    return {abi: f"yingshi-{version}-tv-{abi}.apk" for abi in ABIS}
+    return {abi: f"yingshi-{version}-mobile-{abi}.apk" for abi in ABIS}
 
 
 def manifest_problems(directory, version):
@@ -198,7 +198,7 @@ def git(*arguments):
 def published(version, run=subprocess.run):
     """True, False, or None when GitHub could not be asked (gh missing, signed out, no network)."""
     try:
-        result = run(["gh", "release", "view", f"v{version}", "--repo", "LuckyWDGS/YingShiCang", "--json", "tagName"],
+        result = run(["gh", "release", "view", f"v{version}", "--repo", "nmyth/yingshi", "--json", "tagName"],
                      capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -250,7 +250,7 @@ def build(arguments):
             environment.setdefault(variable, values[key])
     gradle = str(ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew"))
     say(f"构建 {version} / versionCode {code} …")
-    result = subprocess.run([gradle, ":app:assembleLeanbackRelease", f"-PappVersionCode={code}", f"-PappVersionName={version}",
+    result = subprocess.run([gradle, ":app:assembleMobileRelease", f"-PappVersionCode={code}", f"-PappVersionName={version}",
                              f"-PlogUploadUrl={values['log_url']}", f"-PupdateMirrorUrl={values['mirror_url']}",
                              "--console=plain"], cwd=ROOT, env=environment)
     if result.returncode:
@@ -311,8 +311,8 @@ def publish(arguments):
     if not arguments.yes and input(f"发布后不能撤回同名版本。输入版本号 {version} 确认：").strip() != version:
         raise ReleaseError("没有确认，未发布")
     files = [str(directory / name) for name in [*release_names(version).values(), "release-manifest.json"]]
-    if subprocess.run(["gh", "release", "create", f"v{version}", "--repo", "LuckyWDGS/YingShiCang", "--verify-tag",
-                       "--title", f"影视仓 {version}", "--notes-file", str(notes), "--latest", *files], cwd=ROOT).returncode:
+    if subprocess.run(["gh", "release", "create", f"v{version}", "--repo", "nmyth/yingshi", "--verify-tag",
+                       "--title", f"影视 {version}", "--notes-file", str(notes), "--latest", *files], cwd=ROOT).returncode:
         raise ReleaseError("gh release create 失败，见上面的输出；到 GitHub 上看这个版本停在哪一步")
     say(f"v{version} 已发布，开始同步更新镜像 …")
     if subprocess.run([sys.executable, str(ROOT / "service" / "update_mirror" / "r2_sync.py")], cwd=ROOT).returncode:
@@ -321,7 +321,7 @@ def publish(arguments):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="检查、构建并发布电视版正式包（版本取自 app/build.gradle）")
+    parser = argparse.ArgumentParser(description="检查、构建并发布手机版正式包（版本取自 app/build.gradle）")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in (("check", "只检查发版需要的东西，不构建"), ("build", "检查、构建正式包并生成 Release/<版本>/")):
         command = commands.add_parser(name, help=text)

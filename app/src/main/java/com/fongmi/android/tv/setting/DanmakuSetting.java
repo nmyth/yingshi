@@ -4,17 +4,12 @@ import android.text.TextUtils;
 
 import androidx.media3.ui.danmaku.DanmakuConfig;
 
-import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Prefers;
 
 public class DanmakuSetting {
 
-    private static final long TV_MIN_DURATION_MS = 12000L;
-    private static final float TV_MIN_TEXT_SCALE = 1.3f;
-    private static final float TV_MAX_SCROLL_AREA_RATIO = 0.25f;
-    private static final float TV_MIN_TRANSPARENCY = 0.15f;
     private static final float MIN_TEXT_SCALE = 0.5f;
     private static final float MAX_TEXT_SCALE = 3.0f;
     private static final float MIN_TRANSPARENCY = 0.0f;
@@ -354,7 +349,7 @@ public class DanmakuSetting {
     }
 
     public static DanmakuConfig getConfig() {
-        return tv(builder()).build();
+        return builder().build();
     }
 
     private static float clampTextScale(float value) {
@@ -435,51 +430,6 @@ public class DanmakuSetting {
     private static float clampScrollGapRatio(float value) {
         float rust = RustCore.danmakuScrollGapRatio(value);
         return Float.isNaN(rust) ? Math.clamp(value, MIN_SCROLL_GAP_RATIO, MAX_SCROLL_GAP_RATIO) : rust;
-    }
-
-    private static float tvScrollAreaRatio(float value) {
-        float rust = RustCore.danmakuTvScrollAreaRatio(value);
-        return Float.isNaN(rust) ? Math.min(value, TV_MAX_SCROLL_AREA_RATIO) : rust;
-    }
-
-    private static long tvDurationMs(long value) {
-        long rust = RustCore.danmakuTvDurationMs(value);
-        return rust == Long.MIN_VALUE ? Math.max(value, TV_MIN_DURATION_MS) : rust;
-    }
-
-    private static float tvTextScale(float value) {
-        float rust = RustCore.danmakuTvTextScale(value);
-        return Float.isNaN(rust) ? Math.max(value, TV_MIN_TEXT_SCALE) : rust;
-    }
-
-    private static float tvTransparency(float value) {
-        float rust = RustCore.danmakuTvTransparency(value);
-        return Float.isNaN(rust) ? Math.max(value, TV_MIN_TRANSPARENCY) : rust;
-    }
-
-    /**
-     * The TV player has no danmaku settings panel, so it keeps comments to the top of the picture: scrolling
-     * comments in the top quarter (at most 4 lines), at most 2 pinned top lines, no bottom-pinned comments over
-     * subtitles, and at least 15% transparency. Comments cross the screen in at least 12s (the 8s default
-     * raced past on a TV) and draw at least 1.3x (14sp was small from the sofa; 4 lines still fit the top
-     * quarter), user 2026-10-25.
-     */
-    private static DanmakuConfig.Builder tv(DanmakuConfig.Builder builder) {
-        if (!"leanback".equals(BuildConfig.FLAVOR)) return builder;
-        return builder.setScrollAreaRatio(tvScrollAreaRatio(getScrollAreaRatio()))
-                .setDurationMs(tvDurationMs(getDurationMs()))
-                .setTextScale(tvTextScale(getTextScale()))
-                .setMaxScrollLines(cap(getMaxScrollLines(), 4))
-                .setMaxTopLines(cap(getMaxTopLines(), 2))
-                .setShowBottom(false)
-                .setTransparency(tvTransparency(getTransparency()));
-    }
-
-    /** 0 means "as many as fit". */
-    private static int cap(int lines, int max) {
-        int rust = RustCore.danmakuTvLineCap(lines, max);
-        if (rust != Integer.MIN_VALUE) return rust;
-        return lines == 0 ? max : Math.min(lines, max);
     }
 
     private static DanmakuConfig.Builder builder() {

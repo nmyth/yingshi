@@ -100,7 +100,7 @@ logs/_daily/<UTC日期>/<报告编号>                            空文件，�
 
 OSS 控制台 → `ying-shi-cang` → 文件列表 → `logs/` → 设备 ID → 先看 `device.json`（机型、系统、App 版本）→ 日期 → 对应 `.log`。
 
-崩溃堆栈来自混淆后的正式包，需要配合该版本的 `app/build/outputs/mapping/leanbackRelease/mapping.txt` 还原（用 Android SDK 的 `retrace`）。**每次正式构建后都要把 mapping.txt 与 APK 一起本地存档**（不要提交 Git）。
+崩溃堆栈来自混淆后的正式包，需要配合该版本的 `app/build/outputs/mapping/mobileRelease/mapping.txt` 还原（用 Android SDK 的 `retrace`）。**每次正式构建后都要把 mapping.txt 与 APK 一起本地存档**（不要提交 Git）。
 
 ## 下载与分析日志（开发者电脑）
 

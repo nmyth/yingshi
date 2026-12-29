@@ -24,7 +24,7 @@ public class GitHubReleaseTest {
         manifest.addProperty("versionName", "1.0.3");
         manifest.addProperty("versionCode", 59);
         manifest.addProperty("applicationId", APP);
-        manifest.addProperty("flavor", "leanback");
+        manifest.addProperty("flavor", "mobile");
         manifest.addProperty("releaseUrl", ROOT + "tag/v1.0.3");
         JsonArray packages = new JsonArray();
         packages.add(pkg("arm64-v8a", ARM64, 94663608, HASH64));
@@ -70,7 +70,7 @@ public class GitHubReleaseTest {
     }
 
     private static UpdateManifest selectFrom(JsonObject release, String manifest, String... abis) throws IOException {
-        return GitHubRelease.parse(release.toString()).select(manifest, APP, "leanback", 30, abis);
+        return GitHubRelease.parse(release.toString()).select(manifest, APP, "mobile", 30, abis);
     }
 
     private static UpdateManifest select(JsonObject manifest, String... abis) throws IOException {
@@ -83,12 +83,12 @@ public class GitHubReleaseTest {
         String json = manifest.toString();
         GitHubRelease release = GitHubRelease.parse(release(json).toString());
         assertEquals(ROOT + "download/v1.0.3/release-manifest.json", release.manifestUrl());
-        UpdateManifest arm64 = release.select(json, APP, "leanback", 23, new String[]{"arm64-v8a", "armeabi-v7a"});
+        UpdateManifest arm64 = release.select(json, APP, "mobile", 23, new String[]{"arm64-v8a", "armeabi-v7a"});
         assertEquals(1, arm64.schemaVersion);
         assertEquals(59, arm64.versionCode);
         assertEquals("1.0.3", arm64.versionName);
         assertEquals(APP, arm64.packageName);
-        assertEquals("leanback", arm64.flavor);
+        assertEquals("mobile", arm64.flavor);
         assertEquals(23, arm64.minSdk);
         assertEquals(94663608, arm64.size);
         assertEquals(ROOT + "download/v1.0.3/" + ARM64, arm64.url);
@@ -104,7 +104,7 @@ public class GitHubReleaseTest {
         assertThrows(IOException.class, () -> select(publication(), "x86_64", "x86"));
         assertThrows(IOException.class, () -> select(publication(), "unknown"));
         String json = publication().toString();
-        assertThrows(IOException.class, () -> GitHubRelease.parse(release(json).toString()).select(json, APP, "leanback", 30, null));
+        assertThrows(IOException.class, () -> GitHubRelease.parse(release(json).toString()).select(json, APP, "mobile", 30, null));
     }
 
     @Test public void validatesOptionalSchemaAndMinimumSdk() throws Exception {
@@ -114,7 +114,7 @@ public class GitHubReleaseTest {
         assertEquals(30, select(manifest, "arm64-v8a").minSdk);
         String json = manifest.toString();
         GitHubRelease release = GitHubRelease.parse(release(json).toString());
-        assertThrows(IOException.class, () -> release.select(json, APP, "leanback", 29, new String[]{"arm64-v8a"}));
+        assertThrows(IOException.class, () -> release.select(json, APP, "mobile", 29, new String[]{"arm64-v8a"}));
         manifest.addProperty("schemaVersion", 2);
         assertThrows(IOException.class, () -> select(manifest, "arm64-v8a"));
         manifest.addProperty("schemaVersion", "1");

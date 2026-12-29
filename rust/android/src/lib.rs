@@ -6670,38 +6670,6 @@ clamped_float!(
     Java_com_github_catvod_rust_RustCore_nativeDanmakuScrollGapRatio,
     ysc_core::danmaku_settings::scroll_gap_ratio
 );
-clamped_float!(
-    Java_com_github_catvod_rust_RustCore_nativeDanmakuTvScrollAreaRatio,
-    ysc_core::danmaku_settings::tv_scroll_area_ratio
-);
-clamped_long!(
-    Java_com_github_catvod_rust_RustCore_nativeDanmakuTvDurationMs,
-    ysc_core::danmaku_settings::tv_duration_ms
-);
-clamped_float!(
-    Java_com_github_catvod_rust_RustCore_nativeDanmakuTvTextScale,
-    ysc_core::danmaku_settings::tv_text_scale
-);
-clamped_float!(
-    Java_com_github_catvod_rust_RustCore_nativeDanmakuTvTransparency,
-    ysc_core::danmaku_settings::tv_transparency
-);
-
-/// TV line cap, or `i32::MIN` when Java must apply the cap.
-#[no_mangle]
-pub extern "system" fn Java_com_github_catvod_rust_RustCore_nativeDanmakuTvLineCap(
-    _env: JNIEnv,
-    _class: JClass,
-    lines: jint,
-    max: jint,
-) -> jint {
-    match catch_unwind(AssertUnwindSafe(|| {
-        ysc_core::danmaku_settings::tv_line_cap(lines, max)
-    })) {
-        Ok(value) => value,
-        Err(_) => i32::MIN,
-    }
-}
 
 clamped_int!(
     Java_com_github_catvod_rust_RustCore_nativeVideoEffectPreset,
