@@ -18,6 +18,7 @@ Release/
 *.apk
 .externalNativeBuild/
 .cxx/
+rust/target/
 **/.cxx/
 
 __pycache__/

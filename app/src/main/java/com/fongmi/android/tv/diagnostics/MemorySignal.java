@@ -6,6 +6,8 @@ import android.content.Context;
 import android.os.Build;
 import android.os.Debug;
 
+import com.github.catvod.rust.RustCore;
+
 /**
  * Memory pressure the system reported. Below Android 11 there is no exit reason, so a process that died
  * (MiTV-ASTP0, Android 9, 2026-11-23: 29 times in a week, mostly while searching) could have been killed for
@@ -25,7 +27,9 @@ public final class MemorySignal {
 
     /** onTrimMemory: levels that mean the system is short of memory; hiding the UI is not one. */
     public static void trim(Context context, int level) {
-        if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return;
+        int relevant = RustCore.memoryTrimRelevant(level);
+        if (relevant == 0) return;
+        if (relevant < 0 && level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return;
         record(context, String.valueOf(level));
     }
 
@@ -50,12 +54,29 @@ public final class MemorySignal {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || !shouldLog(level, System.currentTimeMillis())) return;
         Runtime runtime = Runtime.getRuntime();
         long javaMb = (runtime.totalMemory() - runtime.freeMemory()) / MB;
-        DiagnosticLog.write(context, "memory_trim", "level=" + level + " avail=" + availMb + "MB threshold=" + thresholdMb
-                + "MB low=" + lowMemory + " java=" + javaMb + "MB native=" + Debug.getNativeHeapAllocatedSize() / MB + "MB");
+        long nativeMb = Debug.getNativeHeapAllocatedSize() / MB;
+        String detail = RustCore.memoryDetail(level, availMb, thresholdMb, lowMemory, javaMb, nativeMb);
+        if (detail == null) detail = "level=" + level + " avail=" + availMb + "MB threshold=" + thresholdMb
+                + "MB low=" + lowMemory + " java=" + javaMb + "MB native=" + nativeMb + "MB";
+        DiagnosticLog.write(context, "memory_trim", detail);
     }
 
     /** A new level is logged at once; the same level again only after 30 s. */
     static synchronized boolean shouldLog(String level, long now) {
+        String rust = RustCore.memoryShouldLog(lastLevel, lastLogged, level, now);
+        if (rust != null) {
+            String[] parts = rust.split(" ", 3);
+            if (parts.length == 3) {
+                try {
+                    long logged = Long.parseLong(parts[1]);
+                    boolean allowed = "1".equals(parts[0]);
+                    lastLevel = parts[2];
+                    lastLogged = logged;
+                    return allowed;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
         if (level.equals(lastLevel) && now - lastLogged < REPEAT_MS) return false;
         lastLevel = level;
         lastLogged = now;

@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.cloudlogin;
 
+import com.github.catvod.rust.RustCore;
+
 import android.os.SystemClock;
 
 /**
@@ -19,6 +21,18 @@ public final class LoginWait {
     /** Main thread, once per frame while an address resolves: whether a source dialog is showing. */
     static synchronized void update(boolean showing) {
         long now = SystemClock.elapsedRealtime();
+        String rust = RustCore.cloudWaitUpdate(showing, total, since, now);
+        if (rust != null) {
+            int comma = rust.indexOf(',');
+            if (comma > 0) {
+                try {
+                    total = Long.parseLong(rust.substring(0, comma));
+                    since = Long.parseLong(rust.substring(comma + 1));
+                    return;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
         if (showing && since < 0) since = now;
         else if (!showing && since >= 0) {
             total += now - since;
@@ -28,6 +42,8 @@ public final class LoginWait {
 
     /** Monotonic milliseconds spent in source login dialogs so far; deadlines add the growth since their start. */
     public static synchronized long pausedMillis() {
-        return total + (since < 0 ? 0 : SystemClock.elapsedRealtime() - since);
+        long now = SystemClock.elapsedRealtime();
+        long rust = RustCore.cloudPaused(total, since, now);
+        return rust != Long.MIN_VALUE ? rust : total + (since < 0 ? 0 : now - since);
     }
 }

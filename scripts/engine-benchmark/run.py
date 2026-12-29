@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from adb_target import verified_adb
 PACKAGE = 'com.yingshicang.enginebench'
-PRODUCTION = 'com.yingshicang.player'
+PRODUCTION = 'com.yingshi.player'
 SERIAL = '127.0.0.2:5555'
 ADB = None
 

@@ -4,12 +4,16 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.github.catvod.bean.Header;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Json;
 import com.github.catvod.utils.Util;
 import com.google.common.net.HttpHeaders;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -28,19 +32,26 @@ public class ResponseInterceptor implements Interceptor {
 
     private final List<Header> headers;
     private final ConcurrentHashMap<String, String> redirectMap;
+    private final ConcurrentHashMap<String, int[]> matches;
+    private volatile String rulesJson;
 
     public ResponseInterceptor() {
         headers = new CopyOnWriteArrayList<>();
         redirectMap = new ConcurrentHashMap<>();
+        matches = new ConcurrentHashMap<>();
+        rulesJson = "[]";
     }
 
-    public void addAll(List<Header> items) {
+    public synchronized void addAll(List<Header> items) {
         headers.addAll(items);
+        rebuildRules();
     }
 
-    public void clear() {
+    public synchronized void clear() {
         headers.clear();
         redirectMap.clear();
+        matches.clear();
+        rulesJson = "[]";
     }
 
     @NonNull
@@ -58,8 +69,41 @@ public class ResponseInterceptor implements Interceptor {
     private Request check(Request request) {
         String host = request.url().host();
         Request.Builder builder = request.newBuilder();
-        for (Header item : headers) if (Util.containOrMatch(host, item.getHost())) Json.toMap(item.getHeader()).forEach(builder::header);
+        for (int index : find(host)) if (index < headers.size()) {
+            Header item = headers.get(index);
+            Json.toMap(item.getHeader()).forEach(builder::header);
+        }
         return builder.build();
+    }
+
+    private int[] find(String host) {
+        int[] cached = matches.get(host);
+        if (cached != null) return cached;
+        int[] result = RustCore.findHeaders(host, rulesJson);
+        if (result == null) result = findJava(host);
+        if (matches.size() > 512) matches.clear();
+        matches.put(host, result);
+        return result;
+    }
+
+    private int[] findJava(String host) {
+        int[] result = new int[headers.size()];
+        int count = 0;
+        for (int index = 0; index < headers.size(); index++) {
+            if (Util.containOrMatch(host, headers.get(index).getHost())) result[count++] = index;
+        }
+        return Arrays.copyOf(result, count);
+    }
+
+    private void rebuildRules() {
+        JsonArray rules = new JsonArray();
+        for (Header item : headers) {
+            JsonObject rule = new JsonObject();
+            rule.addProperty("host", item.getHost());
+            rules.add(rule);
+        }
+        rulesJson = rules.toString();
+        matches.clear();
     }
 
     private Response redirect(Request request, Response response) {

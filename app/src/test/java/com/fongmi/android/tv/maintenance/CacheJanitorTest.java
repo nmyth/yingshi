@@ -59,4 +59,15 @@ public class CacheJanitorTest {
         file("epg/b.xml", DAY / 2);
         assertEquals(Set.of("epg/a.xml"), names(CacheJanitor.older(new File(folder.getRoot(), "epg"), NOW - CacheJanitor.EPG_MS)));
     }
+
+    @Test
+    public void packagesNotNewerThanTheRunningBuildAreRemoved() throws IOException {
+        file("cache/ysc-update-126-1.apk", DAY);
+        file("cache/ysc-update-127-2.apk", DAY);
+        file("cache/ysc-update-128-3.apk", DAY);
+        file("cache/ysc-update-99999999999-x.apk", DAY);
+        file("cache/other.apk", DAY);
+        assertEquals(Set.of("cache/ysc-update-126-1.apk", "cache/ysc-update-127-2.apk"),
+                names(CacheJanitor.installedUpdates(new File(folder.getRoot(), "cache"), 127)));
+    }
 }

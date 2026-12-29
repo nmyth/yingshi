@@ -9,8 +9,11 @@ import com.fongmi.android.tv.bean.Drm;
 import com.fongmi.android.tv.bean.Group;
 import com.fongmi.android.tv.bean.Live;
 import com.fongmi.android.tv.utils.UrlUtil;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Json;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -45,6 +48,21 @@ public class LiveParser {
         return "";
     }
 
+    private static String attribute(String line, String key, Pattern pattern) {
+        String rust = RustCore.liveExtractAttr(line, key);
+        return rust != null ? rust : extract(line, pattern);
+    }
+
+    private static String channelName(String line) {
+        String rust = RustCore.liveExtractName(line);
+        return rust != null ? rust : extract(line, NAME);
+    }
+
+    private static String epgKeyword(String line) {
+        String rust = RustCore.liveExtractKeyword(line, "tvg-url=\nurl-tvg=");
+        return rust != null ? rust : extract(line, "tvg-url=", "url-tvg=");
+    }
+
     public static void start(Live live) throws Exception {
         if (!live.getGroups().isEmpty()) return;
         String text = getText(live);
@@ -59,7 +77,9 @@ public class LiveParser {
 
     public static void text(Live live, String text) {
         if (!live.getGroups().isEmpty()) return;
-        if (M3U.matcher(text).find()) m3u(live, text);
+        int rust = RustCore.liveIsM3u(text);
+        boolean m3u = rust >= 0 ? rust == 1 : M3U.matcher(text).find();
+        if (m3u) m3u(live, text);
         else txt(live, text);
         apply(live);
     }
@@ -89,24 +109,24 @@ public class LiveParser {
             if (setting.find(line)) {
                 setting.check(line);
             } else if (line.startsWith("#EXTM3U")) {
-                catchup.setType(extract(line, CATCHUP));
-                catchup.setSource(extract(line, CATCHUP_SOURCE));
-                catchup.setReplace(extract(line, CATCHUP_REPLACE));
-                if (live.getEpg().isEmpty()) live.setEpg(extract(line, TVG_URL).replace("\"", ""));
-                if (live.getEpg().isEmpty()) live.setEpg(extract(line, URL_TVG).replace("\"", ""));
-                if (live.getEpg().isEmpty()) live.setEpg(extract(line, "tvg-url=", "url-tvg="));
+                catchup.setType(attribute(line, "catchup", CATCHUP));
+                catchup.setSource(attribute(line, "catchup-source", CATCHUP_SOURCE));
+                catchup.setReplace(attribute(line, "catchup-replace", CATCHUP_REPLACE));
+                if (live.getEpg().isEmpty()) live.setEpg(attribute(line, "tvg-url", TVG_URL).replace("\"", ""));
+                if (live.getEpg().isEmpty()) live.setEpg(attribute(line, "url-tvg", URL_TVG).replace("\"", ""));
+                if (live.getEpg().isEmpty()) live.setEpg(epgKeyword(line));
             } else if (line.startsWith("#EXTINF:")) {
-                Group group = live.find(Group.create(extract(line, GROUP), live.isPass()));
-                channel = group.find(Channel.create(extract(line, NAME)));
-                channel.setUa(extract(line, HTTP_USER_AGENT));
-                channel.setTvgName(extract(line, TVG_NAME));
-                channel.setNumber(extract(line, TVG_CHNO));
-                channel.setLogo(extract(line, TVG_LOGO));
-                channel.setTvgId(extract(line, TVG_ID));
+                Group group = live.find(Group.create(attribute(line, "group-title", GROUP), live.isPass()));
+                channel = group.find(Channel.create(channelName(line)));
+                channel.setUa(attribute(line, "http-user-agent", HTTP_USER_AGENT));
+                channel.setTvgName(attribute(line, "tvg-name", TVG_NAME));
+                channel.setNumber(attribute(line, "tvg-chno", TVG_CHNO));
+                channel.setLogo(attribute(line, "tvg-logo", TVG_LOGO));
+                channel.setTvgId(attribute(line, "tvg-id", TVG_ID));
                 Catchup unknown = Catchup.create();
-                unknown.setType(extract(line, CATCHUP));
-                unknown.setSource(extract(line, CATCHUP_SOURCE));
-                unknown.setReplace(extract(line, CATCHUP_REPLACE));
+                unknown.setType(attribute(line, "catchup", CATCHUP));
+                unknown.setSource(attribute(line, "catchup-source", CATCHUP_SOURCE));
+                unknown.setReplace(attribute(line, "catchup-replace", CATCHUP_REPLACE));
                 channel.setCatchup(Catchup.decide(unknown, catchup));
             } else if (!line.startsWith("#") && line.contains("://")) {
                 String[] parts = line.split("\\|", 2);
@@ -168,6 +188,7 @@ public class LiveParser {
         }
 
         private void check(String line) {
+            if (applyRust(line)) return;
             if (line.startsWith("ua")) ua(line);
             else if (line.startsWith("parse")) parse(line);
             else if (line.startsWith("click")) click(line);
@@ -187,6 +208,41 @@ public class LiveParser {
             else if (line.startsWith("#KODIPROP:inputstream.adaptive.manifest_type")) format(line);
             else if (line.startsWith("#KODIPROP:inputstream.adaptive.stream_headers")) headers(line);
             else if (line.startsWith("#KODIPROP:inputstream.adaptive.common_headers")) headers(line);
+        }
+
+        private boolean applyRust(String line) {
+            String rust = RustCore.liveSetting(line);
+            if (rust == null) return false;
+            try {
+                JsonObject update = Json.parse(rust).getAsJsonObject();
+                if (update.has("ua")) ua = update.get("ua").isJsonNull() ? null : update.get("ua").getAsString();
+                if (update.has("referer")) referer = update.get("referer").isJsonNull() ? null : update.get("referer").getAsString();
+                if (update.has("origin")) origin = update.get("origin").isJsonNull() ? null : update.get("origin").getAsString();
+                if (update.has("parse")) parse = update.get("parse").isJsonNull() ? null : update.get("parse").getAsInt();
+                if (update.has("click")) click = update.get("click").isJsonNull() ? null : update.get("click").getAsString();
+                if (update.has("format")) {
+                    String value = update.get("format").isJsonNull() ? null : update.get("format").getAsString();
+                    if ("mpd".equals(value)) format = MimeTypes.APPLICATION_MPD;
+                    else if ("hls".equals(value)) format = MimeTypes.APPLICATION_M3U8;
+                    else format = value;
+                }
+                if (update.has("forceKey")) forceKey = update.get("forceKey").getAsBoolean();
+                if (update.has("header")) {
+                    JsonObject values = update.getAsJsonObject("header");
+                    for (Map.Entry<String, JsonElement> entry : values.entrySet())
+                        header.put(entry.getKey(), entry.getValue().getAsString());
+                }
+                if (update.has("headers")) {
+                    JsonObject values = update.getAsJsonObject("headers");
+                    for (Map.Entry<String, JsonElement> entry : values.entrySet())
+                        header.put(entry.getKey(), entry.getValue().getAsString());
+                }
+                if (update.has("drmScheme")) type(update.get("drmScheme").getAsString());
+                if (update.has("drmLicense")) key(update.get("drmLicense").getAsString());
+                return true;
+            } catch (RuntimeException ignored) {
+                return false;
+            }
         }
 
         private Setting copy(Channel channel) {

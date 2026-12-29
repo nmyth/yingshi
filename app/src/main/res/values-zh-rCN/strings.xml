@@ -1,7 +1,7 @@
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
 
     <!-- App -->
-    <string name="app_name">影视仓+</string>
+    <string name="app_name">影视</string>
 
     <string-array name="select_engine">
         <item>Exo / Media3 · 推荐（稳定优先）</item>

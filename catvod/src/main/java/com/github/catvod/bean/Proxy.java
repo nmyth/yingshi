@@ -3,8 +3,11 @@ package com.github.catvod.bean;
 import android.net.Uri;
 import android.text.TextUtils;
 
+import com.github.catvod.rust.RustCore;
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
 
@@ -26,6 +29,7 @@ public class Proxy implements Comparable<Proxy> {
     private List<java.net.Proxy> proxies;
     private List<Uri> uris;
     private boolean wildcard;
+    private String endpointsJson;
 
     public static List<Proxy> arrayFrom(JsonElement element) {
         try {
@@ -41,6 +45,7 @@ public class Proxy implements Comparable<Proxy> {
         wildcard = getHosts().stream().anyMatch(host -> host.contains("*"));
         uris = getUrls().stream().map(Uri::parse).filter(this::isValid).toList();
         proxies = uris.stream().map(this::create).filter(Objects::nonNull).toList();
+        endpointsJson = endpoints();
     }
 
     public String getName() {
@@ -64,7 +69,21 @@ public class Proxy implements Comparable<Proxy> {
     }
 
     public String getUserInfo(String host, String scheme) {
+        String found = RustCore.findUserInfo(host, scheme, endpointsJson);
+        if (found != null) return found;
         return uris.stream().filter(uri -> isScheme(uri, scheme) && host.equalsIgnoreCase(uri.getHost())).map(Uri::getUserInfo).filter(Objects::nonNull).findFirst().orElse(null);
+    }
+
+    private String endpoints() {
+        JsonArray array = new JsonArray();
+        for (Uri uri : uris) {
+            JsonObject item = new JsonObject();
+            item.addProperty("scheme", uri.getScheme());
+            item.addProperty("host", uri.getHost());
+            if (uri.getUserInfo() != null) item.addProperty("userInfo", uri.getUserInfo());
+            array.add(item);
+        }
+        return array.toString();
     }
 
     private boolean isValid(Uri uri) {

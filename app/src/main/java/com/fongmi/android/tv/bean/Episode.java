@@ -8,6 +8,7 @@ import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.impl.Diffable;
 import com.fongmi.android.tv.utils.Util;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Trans;
 import com.google.gson.annotations.SerializedName;
 
@@ -113,6 +114,8 @@ public class Episode implements Parcelable, Diffable<Episode> {
     }
 
     public int getScore(String name, int number) {
+        int rust = RustCore.episodeScore(getName(), getNumber(), name, number);
+        if (rust >= 0) return rust;
         if (getName().equalsIgnoreCase(name)) return 100;
         if (number != -1 && getNumber() == number) return 80;
         if (number == -1 && name.length() >= 2 && getName().toLowerCase().contains(name.toLowerCase())) return 70;
@@ -122,6 +125,8 @@ public class Episode implements Parcelable, Diffable<Episode> {
 
     /** The season a name states (S02E05, 第二季), -1 when it states none. */
     public static int season(String name) {
+        int rust = RustCore.episodeSeason(name);
+        if (rust != -2) return rust;
         Matcher matcher = SEASON.matcher(name);
         if (!matcher.find()) return -1;
         if (matcher.group(1) != null) return Integer.parseInt(matcher.group(1));

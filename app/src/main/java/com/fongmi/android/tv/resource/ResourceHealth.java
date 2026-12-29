@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.resource;
 
+import com.github.catvod.rust.RustCore;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.Flag;
 import com.fongmi.android.tv.bean.Result;
@@ -40,6 +41,12 @@ public final class ResourceHealth {
     }
 
     public static boolean isSearchCard(Vod item) {
+        boolean present = item != null;
+        boolean hasId = present && item.getId() != null && !item.getId().trim().isEmpty();
+        boolean hasName = present && item.getName() != null && !item.getName().trim().isEmpty();
+        int rust = RustCore.resourceIsSearchCard(hasId, hasName,
+                present && item.isFolder(), present && item.isAction());
+        if (rust >= 0) return rust == 1;
         return item != null && item.getId() != null && !item.getId().trim().isEmpty()
                 && item.getName() != null && !item.getName().trim().isEmpty()
                 && !item.isFolder() && !item.isAction();
@@ -64,6 +71,10 @@ public final class ResourceHealth {
     }
 
     public static Status detailStatus(Result result) {
+        int rust = RustCore.resourceDetailStatus(result == null, result != null && result.hasMsg(),
+                result == null ? "" : result.getMsg(), result != null && result.getList().isEmpty(),
+                result != null && hasPlayableEntry(result.getVod()));
+        if (rust >= 0) return Status.values()[rust];
         if (result == null) return Status.TRANSIENT;
         if (result.hasMsg()) return failureStatus(new IllegalStateException(result.getMsg()));
         if (result.getList().isEmpty()) return Status.INVALID;
@@ -81,6 +92,11 @@ public final class ResourceHealth {
     }
 
     public static Status playbackStatus(Result result, Throwable error) {
+        int errorStatus = error == null ? -1 : failureStatus(error).ordinal();
+        int rust = RustCore.resourcePlaybackStatus(errorStatus, result == null,
+                result != null && result.hasMsg(), result == null ? "" : result.getMsg(),
+                result != null && result.getUrl().isEmpty());
+        if (rust >= 0) return Status.values()[rust];
         if (error != null) return failureStatus(error);
         if (result == null) return Status.TRANSIENT;
         if (result.hasMsg()) return failureStatus(new IllegalStateException(result.getMsg()));
@@ -124,6 +140,8 @@ public final class ResourceHealth {
     }
 
     public static boolean isCancellation(Throwable error) {
+        int rust = RustCore.resourceIsCancellation(hasCancelType(error), messages(error));
+        if (rust >= 0) return rust == 1;
         for (int i = 0; error != null && i < 8; i++, error = error.getCause()) {
             if (error instanceof CancellationException || error instanceof InterruptedException) return true;
             String message = error.getMessage();
@@ -139,6 +157,8 @@ public final class ResourceHealth {
     }
 
     public static Status failureStatus(Throwable error) {
+        int rust = RustCore.resourceFailureStatus(hasTransientType(error), messages(error));
+        if (rust >= 0) return Status.values()[rust];
         StringBuilder text = new StringBuilder();
         Throwable current = error;
         for (int depth = 0; current != null && depth < 8; depth++, current = current.getCause()) {
@@ -169,6 +189,34 @@ public final class ResourceHealth {
 
     static void recordInvalidForTest(long revision, String site, String id, long until) {
         invalid.put(new Key(revision, site, id), until);
+    }
+
+    private static String messages(Throwable error) {
+        StringBuilder text = new StringBuilder();
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 8; depth++, current = current.getCause()) {
+            if (current.getMessage() != null) text.append(' ').append(current.getMessage());
+        }
+        return text.toString();
+    }
+
+    private static boolean hasTransientType(Throwable error) {
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 8; depth++, current = current.getCause()) {
+            if (current instanceof InterruptedIOException || current instanceof SocketException
+                    || current instanceof UnknownHostException || current instanceof SSLException
+                    || current instanceof CancellationException || current instanceof InterruptedException)
+                return true;
+        }
+        return false;
+    }
+
+    private static boolean hasCancelType(Throwable error) {
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 8; depth++, current = current.getCause()) {
+            if (current instanceof CancellationException || current instanceof InterruptedException) return true;
+        }
+        return false;
     }
 
     private static boolean containsAny(String value, String... tokens) {

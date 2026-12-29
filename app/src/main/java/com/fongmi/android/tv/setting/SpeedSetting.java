@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.setting;
 
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Prefers;
 import com.google.android.material.slider.Slider;
 
@@ -68,6 +69,8 @@ public class SpeedSetting {
     }
 
     public static float next(float speed) {
+        float rust = RustCore.speedNextPreset(speed);
+        if (rust > 0) return rust;
         float value = clamp(speed);
         for (float preset : PRESETS) if (preset > value + EPSILON) return preset;
         return MIN;

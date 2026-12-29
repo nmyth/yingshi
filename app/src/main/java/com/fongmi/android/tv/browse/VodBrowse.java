@@ -95,7 +95,7 @@ class VodBrowse {
         // while its cached search page is still alive. Re-check health at the
         // aggregate boundary so stale cards never leave this search call.
         items.removeIf(item -> !isSearchResultAvailable(item));
-        items.sort((a, b) -> matchScore(b, keyword) - matchScore(a, keyword));
+        items = orderSearch(items, keyword);
         ImmutableList<MediaItem> results = ImmutableList.copyOf(items.subList(0, Math.min(items.size(), SEARCH_LIMIT)));
         searchCacheMap.put(keyword, results);
         results.forEach(item -> searchItemMap.put(item.mediaId, item));
@@ -412,6 +412,33 @@ class VodBrowse {
         if (name.equals(keyword)) return 2;
         if (name.contains(keyword)) return 1;
         return 0;
+    }
+
+    /** Title-first order, a healthy card before a failing one, exact duplicates dropped by Rust. */
+    private static List<MediaItem> orderSearch(List<MediaItem> items, String keyword) {
+        String[] ids = new String[items.size()];
+        String[] titles = new String[items.size()];
+        int[] penalties = new int[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            MediaItem item = items.get(i);
+            ids[i] = item.mediaId == null ? "" : item.mediaId;
+            CharSequence title = item.mediaMetadata == null ? null : item.mediaMetadata.title;
+            titles[i] = title == null ? "" : Trans.t2s(false, title.toString());
+            SearchEntry entry = ids[i].startsWith(VOD_SEARCH) ? SearchEntry.parse(ids[i]) : null;
+            penalties[i] = entry == null ? 0 : ResourceHealth.searchPenalty(
+                    VodConfig.getDiscoveryRevision(), entry.siteKey(), entry.vodId());
+        }
+        com.github.catvod.rust.RustCore.Ranked[] ranked =
+                com.github.catvod.rust.RustCore.searchOrder(ids, titles, Trans.t2s(false, keyword), penalties, SEARCH_LIMIT);
+        if (ranked != null) {
+            List<MediaItem> ordered = new ArrayList<>(ranked.length);
+            for (com.github.catvod.rust.RustCore.Ranked entry : ranked) {
+                if (entry.index >= 0 && entry.index < items.size()) ordered.add(items.get(entry.index));
+            }
+            return ordered;
+        }
+        items.sort((a, b) -> matchScore(b, keyword) - matchScore(a, keyword));
+        return items;
     }
 
     @NonNull

@@ -22,6 +22,7 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.R;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Shell;
 
 import java.net.NetworkInterface;
@@ -108,6 +109,8 @@ public class Util {
     }
 
     public static int getNumber(String text) {
+        int rust = RustCore.episodeNumber(text);
+        if (rust != -2) return rust;
         try {
             text = text.replaceAll("\\[.*?\\]|\\(.*?\\)", "");
             text = text.replaceAll("\\b(19|20)\\d{2}\\b", "");
@@ -166,6 +169,10 @@ public class Util {
     }
 
     public static String substring(String text, int num) {
+        if (text != null) {
+            String rust = com.github.catvod.rust.RustCore.dropLast(text, num);
+            if (rust != null) return rust;
+        }
         if (text != null && text.length() > num) return text.substring(0, text.length() - num);
         return text;
     }

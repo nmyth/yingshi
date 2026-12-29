@@ -8,6 +8,8 @@ import android.os.Build;
 import java.util.Collections;
 import java.util.Map;
 
+import com.github.catvod.rust.RustCore;
+
 /**
  * The source classes the previous process was creating when a native crash ended it (JarLoader leaves
  * them out afterwards), each with the key of the plugin package it was being made from. Only where the
@@ -37,6 +39,8 @@ public final class PluginDeaths {
 
     /** A native crash, recorded just after the trail was last written. */
     static boolean ended(boolean nativeCrash, long trailAt, long exitAt) {
+        int rust = RustCore.pluginDeathEnded(nativeCrash, trailAt, exitAt);
+        if (rust >= 0) return rust == 1;
         return nativeCrash && trailAt > 0 && exitAt >= trailAt - 1_000 && exitAt - trailAt <= SAME_DEATH_MS;
     }
 }

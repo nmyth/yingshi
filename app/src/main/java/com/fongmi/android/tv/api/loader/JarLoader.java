@@ -11,6 +11,7 @@ import com.fongmi.android.tv.utils.UrlUtil;
 import com.fongmi.chaquo.PythonRuntime;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.net.OkHttp;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Crypto;
 import com.github.catvod.utils.Path;
 
@@ -95,7 +96,7 @@ public class JarLoader {
      */
     private static final String LETHAL_SAVED = "plugin_lethal_classes";
     private static final String LETHAL_MESSAGE = "此片源上次加载时让应用退出，已暂时跳过";
-    static final long LETHAL_KEEP_MS = 3L * 24 * 60 * 60 * 1000;
+    static final long LETHAL_KEEP_MS = RustCore.pluginLethalKeepMs();
     private static final String SUSPECTS_SAVED = "plugin_lethal_suspects";
     private static MissingClasses lethal;
     private static LethalSuspects suspects;
@@ -139,6 +140,8 @@ public class JarLoader {
 
     /** The package as the crash trail names it: short, and known without reading the file. */
     static String pack(String jaKey) {
+        String shortKey = RustCore.shortKey(jaKey);
+        if (shortKey != null) return shortKey;
         return jaKey == null ? "" : jaKey.length() > 8 ? jaKey.substring(0, 8) : jaKey;
     }
 
@@ -305,10 +308,20 @@ public class JarLoader {
         synchronized (lock) {
             checkCancellation();
             if (loaders.containsKey(key)) return;
-            String[] texts = jar.split(";md5;");
-            String declared = texts.length > 1 ? texts[1].trim() : "";
-            jar = texts[0];
-            if (jar.startsWith("http")) {
+            RustCore.JarSpec spec = RustCore.jarSpec(jar);
+            String declared;
+            if (spec != null) {
+                declared = spec.declared;
+                jar = spec.address;
+            } else {
+                String[] texts = jar.split(";md5;");
+                declared = texts.length > 1 ? texts[1].trim() : "";
+                jar = texts[0];
+            }
+            int source = RustCore.jarSource(jar);
+            boolean http = source < 0 ? jar.startsWith("http") : source == RustCore.SOURCE_HTTP;
+            boolean local = source < 0 ? jar.startsWith("file") : source == RustCore.SOURCE_FILE;
+            if (http) {
                 if (preferCached && (declared.isEmpty() || declared.startsWith("http"))) {
                     File target = Path.jar(jar);
                     String sha = JarArtifact.cachedHash(target, key, System.currentTimeMillis());
@@ -319,7 +332,7 @@ public class JarLoader {
                     }
                 }
                 fetch(key, jar, checksum(declared), file -> load(key, file));
-            } else if (jar.startsWith("file")) {
+            } else if (local) {
                 load(key, Path.local(jar));
             }
         }
@@ -330,7 +343,9 @@ public class JarLoader {
         if (!declared.startsWith("http")) return declared;
         try {
             String md5 = OkHttp.verifiedString(declared).trim();
-            if (!md5.matches("(?i)[a-f0-9]{32}")) throw new IOException("Invalid plugin checksum");
+            int valid = RustCore.checksumValid(md5);
+            boolean ok = valid < 0 ? md5.matches("(?i)[a-f0-9]{32}") : valid == 1;
+            if (!ok) throw new IOException("Invalid plugin checksum");
             return md5;
         } catch (IOException error) { throw new IllegalStateException("源插件校验信息获取失败", error); }
     }
@@ -433,7 +448,9 @@ public class JarLoader {
                 if (knownAbsent(jaKey, api)) throw new KnownAbsent();
                 Class<?> type;
                 try {
-                    type = loader.loadClass("com.github.catvod.spider." + api.split("csp_")[1]);
+                    String className = RustCore.spiderClass(api);
+                    if (className == null) className = "com.github.catvod.spider." + api.split("csp_")[1];
+                    type = loader.loadClass(className);
                 } catch (ClassNotFoundException absent) {
                     throw new AbsentSpider(absent);
                 }
@@ -483,8 +500,11 @@ public class JarLoader {
                     cause = cause.getCause(); detail += " " + cause;
                 }
                 preserveCancellation(e);
-                String message = detail.contains("EM_AARCH64") || detail.contains("EM_ARM") || detail.contains("UnsatisfiedLinkError")
-                        ? "源插件原生库与当前设备架构不兼容" : "源插件初始化失败";
+                int abi = RustCore.pluginAbiMismatch(detail);
+                boolean mismatch = abi < 0
+                        ? detail.contains("EM_AARCH64") || detail.contains("EM_ARM") || detail.contains("UnsatisfiedLinkError")
+                        : abi == 1;
+                String message = mismatch ? "源插件原生库与当前设备架构不兼容" : "源插件初始化失败";
                 RuntimeException failure = new IllegalStateException(message, e);
                 // Missing classes are deterministic for this exact artifact/API.
                 // Cache only that case; transient download/init/network failures

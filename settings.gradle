@@ -35,4 +35,4 @@ include ':app'
 include ':catvod'
 include ':chaquo'
 include ':quickjs'
-rootProject.name = "YingShiCang"
+rootProject.name = "yingshi"

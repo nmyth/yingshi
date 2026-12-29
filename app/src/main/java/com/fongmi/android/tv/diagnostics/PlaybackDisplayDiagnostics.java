@@ -6,6 +6,8 @@ import android.view.Display;
 
 import java.util.Locale;
 
+import com.github.catvod.rust.RustCore;
+
 /** Small, read-only display facts used to interpret playback frame counters. */
 public final class PlaybackDisplayDiagnostics {
 
@@ -28,6 +30,8 @@ public final class PlaybackDisplayDiagnostics {
     }
 
     public static String formatRefreshRate(float refreshRate) {
+        String rust = RustCore.formatRefreshRate(refreshRate);
+        if (rust != null) return rust;
         return Float.isFinite(refreshRate) && refreshRate > 0
                 ? String.format(Locale.US, "%.2f", refreshRate) : "unknown";
     }

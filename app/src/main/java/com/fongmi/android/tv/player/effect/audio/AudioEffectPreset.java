@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.player.effect.audio;
 
+import com.github.catvod.rust.RustCore;
+
 public final class AudioEffectPreset {
 
     public static final int OFF = 0;
@@ -18,6 +20,8 @@ public final class AudioEffectPreset {
     public static final int CUSTOM = 13;
 
     public static int clamp(int preset) {
+        int rust = RustCore.audioEffectPreset(preset);
+        if (rust != Integer.MIN_VALUE) return rust;
         return Math.clamp(preset, OFF, CUSTOM);
     }
 }

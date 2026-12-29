@@ -12,6 +12,7 @@ import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 
 import com.fongmi.android.tv.bean.Track;
+import com.github.catvod.rust.RustCore;
 
 import java.util.HashMap;
 import java.util.List;
@@ -38,6 +39,20 @@ public class TrackUtil {
     }
 
     public static String getSubtitleMimeType(String path) {
+        int kind = RustCore.subtitleMime(path);
+        if (kind >= RustCore.SUBTITLE_MIME_EMPTY && kind <= RustCore.SUBTITLE_MIME_SUBRIP) {
+            return switch (kind) {
+                case RustCore.SUBTITLE_MIME_EMPTY -> "";
+                case RustCore.SUBTITLE_MIME_VTT -> MimeTypes.TEXT_VTT;
+                case RustCore.SUBTITLE_MIME_SSA -> MimeTypes.TEXT_SSA;
+                case RustCore.SUBTITLE_MIME_TTML -> MimeTypes.APPLICATION_TTML;
+                default -> MimeTypes.APPLICATION_SUBRIP;
+            };
+        }
+        return getSubtitleMimeTypeJava(path);
+    }
+
+    private static String getSubtitleMimeTypeJava(String path) {
         if (TextUtils.isEmpty(path)) return "";
         String lower = path.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".vtt")) return MimeTypes.TEXT_VTT;

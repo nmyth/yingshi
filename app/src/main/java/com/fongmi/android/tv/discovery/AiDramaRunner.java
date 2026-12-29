@@ -8,10 +8,15 @@ import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.utils.BackgroundThreads;
+import com.github.catvod.rust.RustCore;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,9 +51,24 @@ public final class AiDramaRunner {
         private final LongSupplier clock;
         private long revision = -1;
         private final Map<String, Entry> entries = new LinkedHashMap<>(16, .75f, true);
+        private boolean rustPolicyValid = true;
+        private String rustPolicy = "";
+        private final Map<String, AiDramaCatalog> rustEntries = new HashMap<>();
         public MetadataCache() { this(System::nanoTime); }
         MetadataCache(LongSupplier clock) { this.clock = clock; }
         synchronized AiDramaCatalog get(long scope, String signature) {
+            if (rustPolicyValid) {
+                String rust = RustCore.aiDramaCacheGet(rustPolicy, scope, signature, clock.getAsLong());
+                if (rust != null) try {
+                    JsonObject result = JsonParser.parseString(rust).getAsJsonObject();
+                    rustPolicy = result.get("policy").toString();
+                    if (result.get("reset").getAsBoolean()) rustEntries.clear();
+                    for (var value : result.getAsJsonArray("evicted")) rustEntries.remove(value.getAsString());
+                    return result.get("hit").getAsBoolean() ? rustEntries.get(signature) : null;
+                } catch (RuntimeException invalid) {
+                }
+                rustPolicyValid = false; rustEntries.clear();
+            }
             if (scope < revision) return null;
             if (scope != revision) { revision = scope; entries.clear(); }
             Entry entry = entries.get(signature);
@@ -60,8 +80,21 @@ public final class AiDramaRunner {
             return entry.catalog;
         }
         synchronized void put(long scope, String signature, AiDramaCatalog catalog) {
+            boolean retained = retainedMetadata(catalog) != null;
+            if (rustPolicyValid) {
+                String rust = RustCore.aiDramaCachePut(rustPolicy, scope, signature, retained, clock.getAsLong());
+                if (rust != null) try {
+                    JsonObject result = JsonParser.parseString(rust).getAsJsonObject();
+                    rustPolicy = result.get("policy").toString();
+                    for (var value : result.getAsJsonArray("evicted")) rustEntries.remove(value.getAsString());
+                    if (result.get("stored").getAsBoolean()) rustEntries.put(signature, catalog);
+                    return;
+                } catch (RuntimeException invalid) {
+                }
+                rustPolicyValid = false; rustEntries.clear();
+            }
             // Empty/error catalogs are retryable, and old work cannot replace a newer scope.
-            if (scope == revision && retainedMetadata(catalog) != null) {
+            if (scope == revision && retained) {
                 entries.put(signature, new Entry(catalog, clock.getAsLong()));
                 while (entries.size() > MAX_ENTRIES) entries.remove(entries.keySet().iterator().next());
             }
@@ -73,7 +106,16 @@ public final class AiDramaRunner {
             state.restore(saved);
             return new Restored(catalog, state);
         }
-        public synchronized void clear() { revision = -1; entries.clear(); }
+        public synchronized void clear() {
+            if (rustPolicyValid) {
+                String policy = RustCore.aiDramaCacheReset();
+                if (policy != null) {
+                    rustPolicy = policy; rustEntries.clear(); return;
+                }
+                rustPolicyValid = false; rustEntries.clear();
+            }
+            revision = -1; entries.clear();
+        }
     }
     record Restored(AiDramaCatalog catalog, AiDramaCatalog.State state) {}
 
@@ -103,6 +145,15 @@ public final class AiDramaRunner {
             boolean added = false;
             for (String id : raw) if (id != null && !id.isEmpty() && identities.add(id)) added = true;
             accepted.forEach(items::putIfAbsent);
+            String rust = RustCore.aiDramaPageStep(next, unproductive, pageCount, added);
+            if (rust != null) try {
+                JsonObject step = JsonParser.parseString(rust).getAsJsonObject();
+                next = step.get("next").getAsInt();
+                unproductive = step.get("unproductive").getAsInt();
+                exhausted = step.get("exhausted").getAsBoolean();
+                return;
+            } catch (RuntimeException ignored) {
+            }
             unproductive = added ? 0 : unproductive + 1;
             exhausted = pageCount > 0 && next >= pageCount || next >= MAX_PAGES
                     || unproductive >= MAX_UNPRODUCTIVE_PAGES;
@@ -192,6 +243,10 @@ public final class AiDramaRunner {
         return "csp_AiDj".equals(api) || "csp_AiDjGuard".equals(api);
     }
     private static String signature(Site site) {
+        String rust = RustCore.aiDramaSignature(site.getKey(), site.getType(), site.getApi(),
+                site.getExt(), site.getJar(), String.valueOf(site.getCategories()),
+                String.valueOf(site.getHeader()));
+        if (rust != null) return rust;
         String value = site.getKey() + "\0" + site.getType() + "\0" + site.getApi() + "\0" + site.getExt()
                 + "\0" + site.getJar() + "\0" + site.getCategories() + "\0" + site.getHeader();
         try {
@@ -200,6 +255,11 @@ public final class AiDramaRunner {
             for (byte part : hash) result.append(String.format(java.util.Locale.ROOT, "%02x", part & 255));
             return result.toString();
         } catch (Exception impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    private static long timeoutMillis(Site site) {
+        long rust = RustCore.sourceDiscoveryBudgetMillis(site.getTimeout());
+        return rust >= 0 ? rust : Math.min(20000, Math.max(5000, site.getTimeout()));
     }
     public boolean current() {
         if (closed || config != VodConfig.get() || revision != VodConfig.getDiscoveryRevision()) return false;
@@ -230,7 +290,7 @@ public final class AiDramaRunner {
         if (!pages.more() && !metadataOnly) { publish(null, true, callback); return; }
         long token = epoch.incrementAndGet();
         Work work = new Work(token, pages.next(), state == null ? null : state.snapshot(),
-                Math.min(20000, Math.max(5000, site.getTimeout())));
+                timeoutMillis(site));
         work.metadataOnly = metadataOnly;
         active = work; busy = true; failed = false; metadataFailed = false;
         try {
@@ -383,7 +443,18 @@ public final class AiDramaRunner {
         result.restore(selection); return result;
     }
 
+    private static String stateJson(AiDramaCatalog.State state) {
+        if (state == null) return "{}";
+        JsonObject json = new JsonObject(), extend = new JsonObject();
+        json.addProperty("categoryId", state.categoryId());
+        state.extend().forEach(extend::addProperty);
+        json.add("extend", extend);
+        return json.toString();
+    }
+
     static boolean selectionRestorable(AiDramaCatalog metadata, String scope, String saved) {
+        int rust = RustCore.aiDramaSelectionRestorable(AiDramaCatalog.catalogJson(metadata), scope, saved);
+        if (rust >= 0) return rust == 1;
         if (metadata.complete() || saved == null || saved.isEmpty()) return true;
         try {
             var json = com.google.gson.JsonParser.parseString(saved).getAsJsonObject();
@@ -407,6 +478,8 @@ public final class AiDramaRunner {
     }
 
     static boolean sameQuery(AiDramaCatalog.State first, AiDramaCatalog.State second) {
+        int rust = RustCore.aiDramaSameQuery(stateJson(first), stateJson(second));
+        if (rust >= 0) return rust == 1;
         if (!first.categoryId().equals(second.categoryId())) return false;
         Map<String, String> a = new LinkedHashMap<>(first.extend()), b = new LinkedHashMap<>(second.extend());
         a.values().removeIf(String::isEmpty); b.values().removeIf(String::isEmpty);
@@ -434,6 +507,14 @@ public final class AiDramaRunner {
 
     /** The plain-Java AiDj plugin throws 未获取到筛选结果 for a filter combination without titles. */
     static boolean noResults(Throwable error) {
+        JsonArray messages = new JsonArray();
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 8; depth++, current = current.getCause()) {
+            messages.add(current.getMessage());
+            if (current.getCause() == current) break;
+        }
+        int rust = RustCore.aiDramaNoResults(messages.toString());
+        if (rust >= 0) return rust == 1;
         for (int depth = 0; error != null && depth < 8; depth++, error = error.getCause()) {
             String message = error.getMessage();
             if (message != null && message.contains("未获取到筛选结果")) return true;
@@ -480,6 +561,8 @@ public final class AiDramaRunner {
     }
 
     static boolean defaultStateEligible(String saved) {
+        int rust = RustCore.aiDramaDefaultEligible(saved);
+        if (rust >= 0) return rust == 1;
         if (saved == null || saved.isEmpty()) return true;
         try {
             var json = com.google.gson.JsonParser.parseString(saved);
@@ -499,6 +582,8 @@ public final class AiDramaRunner {
 
     /** Cold native requests are safe only when every saved choice is declared by this exact source. */
     static boolean nativeStateEligible(String saved, String scope, AiDramaCatalog nativeMetadata) {
+        int rust = RustCore.aiDramaNativeEligible(AiDramaCatalog.catalogJson(nativeMetadata), scope, saved);
+        if (rust >= 0) return rust == 1;
         if (saved == null || saved.isEmpty()) return true;
         try {
             var json = com.google.gson.JsonParser.parseString(saved).getAsJsonObject();
@@ -557,26 +642,51 @@ public final class AiDramaRunner {
     }
 
     private static AiDramaCatalog fromResult(Result result) {
-        List<AiDramaCatalog.Category> categories = new ArrayList<>();
+        JsonObject raw = new JsonObject();
+        JsonArray categories = new JsonArray();
         for (com.fongmi.android.tv.bean.Class type : result.getTypes()) {
             if (type == null || type.isFolder() || type.isDiscoveryAdult() || DiscoveryContentGate.isAdult(type.getTypeName())) continue;
-            List<AiDramaCatalog.Group> groups = new ArrayList<>();
+            JsonObject category = new JsonObject();
+            category.addProperty("id", text(type.getTypeId()));
+            category.addProperty("label", text(type.getTypeName()));
+            JsonArray groups = new JsonArray();
             for (Filter filter : type.getFilters()) {
                 if (filter == null || filter.getKey() == null || filter.getKey().isEmpty()) continue;
-                List<AiDramaCatalog.Option> options = new ArrayList<>();
+                JsonObject group = new JsonObject();
+                group.addProperty("key", filter.getKey());
+                // Audited AiDj labels this topic facet "分类"; distinguish it from the native type row.
+                String label = "topic".equals(filter.getKey()) && "分类".equals(filter.getName()) ? "题材" : filter.getName();
+                group.addProperty("label", text(label));
+                group.addProperty("initial", text(filter.getInit()));
+                JsonArray options = new JsonArray();
                 for (var value : filter.getValue()) {
                     if (value == null || value.isDiscoveryAdult()
                             || DiscoveryContentGate.isAdultAgeChoice(filter.getKey(), filter.getName(), value.getN(), value.getV())
                             || DiscoveryContentGate.isAdult(value.getN())) continue;
-                    options.add(new AiDramaCatalog.Option(value.getN(), value.getV()));
+                    JsonObject option = new JsonObject();
+                    option.addProperty("label", value.getN());
+                    option.addProperty("value", value.getV());
+                    options.add(option);
                 }
-                // Audited AiDj labels this topic facet "分类"; distinguish it from the native type row.
-                String label = "topic".equals(filter.getKey()) && "分类".equals(filter.getName()) ? "题材" : filter.getName();
-                groups.add(new AiDramaCatalog.Group(filter.getKey(), label, filter.getInit(), options));
+                group.add("options", options);
+                groups.add(group);
             }
-            categories.add(new AiDramaCatalog.Category(type.getTypeId(), type.getTypeName(), groups));
+            category.add("groups", groups);
+            categories.add(category);
         }
-        return new AiDramaCatalog(categories, !result.isAiTopicsPartial());
+        raw.add("categories", categories);
+        boolean complete = !result.isAiTopicsPartial();
+        String input = raw.toString();
+        String normalized = RustCore.aiDramaCatalogNormalize(input);
+        try {
+            return AiDramaCatalog.fromJson(normalized != null ? normalized : input, complete);
+        } catch (RuntimeException invalid) {
+            return AiDramaCatalog.fromJson(input, complete);
+        }
+    }
+
+    private static String text(String value) {
+        return value == null ? "" : value;
     }
     private synchronized void invalidate() {
         epoch.incrementAndGet();

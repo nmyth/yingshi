@@ -1,5 +1,10 @@
 package com.fongmi.android.tv.discovery;
 
+import com.github.catvod.rust.RustCore;
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -17,6 +22,8 @@ import java.util.regex.Pattern;
  * these categories do not label) share one card. Pure Java: the runner supplies the fields.
  */
 public final class SourceDiscoveryOrder {
+    private static final Gson GSON = new Gson();
+
     public interface Fields<T> {
         String title(T item);
         String year(T item);
@@ -38,6 +45,8 @@ public final class SourceDiscoveryOrder {
      * itself, so its cards go newest first. sort: the selected 排序 value ("" or U 热度, R 首映时间, S 高分优先).
      */
     public static <T> List<T> order(List<List<T>> slots, boolean[] byYear, String sort, Fields<T> fields) {
+        List<T> rust = applyPlan(slots, RustCore.sourceOrder(planJson(slots, byYear, sort, fields)));
+        if (rust != null) return rust;
         boolean heat = sort == null || sort.isEmpty() || sort.equals("U");
         List<List<T>> lists = new ArrayList<>();
         for (int i = 0; i < slots.size(); i++) {
@@ -55,6 +64,9 @@ public final class SourceDiscoveryOrder {
 
     /** One card per title: the first position of the title is kept, showing a non-Cantonese version when there is one. */
     public static <T> List<T> dedupe(List<T> items, Fields<T> fields) {
+        List<List<T>> single = List.of(items);
+        List<T> rust = applyPlan(single, RustCore.sourceOrder(planJson(single, new boolean[]{false}, "", fields)));
+        if (rust != null) return rust;
         List<List<T>> groups = new ArrayList<>();
         Groups<T> index = new Groups<>(fields);
         for (T item : items) {
@@ -71,6 +83,40 @@ public final class SourceDiscoveryOrder {
             result.add(chosen);
         }
         return result;
+    }
+
+    private static <T> String planJson(List<List<T>> slots, boolean[] byYear, String sort, Fields<T> fields) {
+        JsonObject root = new JsonObject();
+        root.addProperty("sort", sort == null ? "" : sort);
+        JsonArray years = new JsonArray();
+        for (boolean value : byYear) years.add(value);
+        root.add("byYear", years);
+        JsonArray lists = new JsonArray();
+        for (List<T> list : slots) {
+            JsonArray items = new JsonArray();
+            for (T item : list) {
+                JsonObject field = new JsonObject();
+                field.addProperty("title", fields.title(item));
+                field.addProperty("year", fields.year(item));
+                field.addProperty("score", fields.score(item));
+                items.add(field);
+            }
+            lists.add(items);
+        }
+        root.add("slots", lists);
+        return GSON.toJson(root);
+    }
+
+    private static <T> List<T> applyPlan(List<List<T>> slots, String planJson) {
+        if (planJson == null) return null;
+        try {
+            int[][] plan = GSON.fromJson(planJson, int[][].class);
+            List<T> result = new ArrayList<>(plan.length);
+            for (int[] at : plan) result.add(slots.get(at[0]).get(at[1]));
+            return result;
+        } catch (Throwable error) {
+            return null;
+        }
     }
 
     /** Titles already shown; once the user is in the cards, later versions of them are left out. */

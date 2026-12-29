@@ -7,7 +7,11 @@ import androidx.annotation.VisibleForTesting;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.bean.Flag;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Prefers;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -37,6 +41,8 @@ public final class DriveLogins {
     public record Status(String name, boolean scanned, boolean failing, boolean known) {
         public Status(String name, boolean scanned, boolean failing) { this(name, scanned, failing, true); }
         String text() {
+            String rust = RustCore.driveStatusText(name, scanned, failing, known);
+            if (rust != null) return rust;
             return name + " " + (!known ? "状态未知" : !scanned ? "未扫码" : failing ? "可能已失效" : "已扫码");
         }
     }
@@ -46,6 +52,8 @@ public final class DriveLogins {
 
     /** The cloud-drive family a line (flag) name refers to; anything else is "other". */
     public static String family(String flag) {
+        String rust = RustCore.driveFamily(flag);
+        if (rust != null) return rust;
         String value = flag == null ? "" : flag.toLowerCase(Locale.ROOT);
         if (value.contains("夸克") || value.contains("夸父") || value.contains("quark")) return QUARK;
         if (value.contains("uc")) return UC;
@@ -106,7 +114,11 @@ public final class DriveLogins {
         Flag first = flags.get(0);
         if (saved == null) return first;
         String family = family(saved.getFlag());
-        return needsScan(family) && !scanned.test(family) && scanned.test(family(first.getFlag())) ? first : saved;
+        boolean needs = needsScan(family), savedScanned = scanned.test(family);
+        boolean firstScanned = needs && !savedScanned && scanned.test(family(first.getFlag()));
+        int rust = RustCore.driveEntryFirst(false, needs, savedScanned, firstScanned);
+        if (rust >= 0) return rust == 1 ? first : saved;
+        return needs && !savedScanned && scanned.test(family(first.getFlag())) ? first : saved;
     }
 
     /** For the diagnostics log: drive families only, never line or title names. */
@@ -156,6 +168,8 @@ public final class DriveLogins {
 
     // A generic 401/403 or a broken share says nothing about the drive login.
     private static boolean expired(String text) {
+        int rust = RustCore.driveExpired(text);
+        if (rust >= 0) return rust == 1;
         return text.contains("登录已过期") || text.contains("登录失效") || text.contains("登录过期")
                 || text.contains("cookie已失效") || text.contains("cookie过期")
                 || text.contains("请重新扫码") || text.contains("请先登录");
@@ -163,6 +177,8 @@ public final class DriveLogins {
 
     /** Never logged in, as the AiNew… plugins put it: 还没有配置夸克 Cookie，请先去配置中心登录夸克 (TCL log 2026-11-10). */
     private static boolean missing(String text) {
+        int rust = RustCore.driveMissing(text);
+        if (rust >= 0) return rust == 1;
         return (text.contains("还没有配置") && (text.contains("cookie") || text.contains("登录")))
                 || text.contains("请先去配置中心登录") || text.contains("未登录") || text.contains("尚未登录");
     }
@@ -199,6 +215,15 @@ public final class DriveLogins {
         String never = said(error, DriveLogins::missing);
         String said = never != null ? never : said(error, DriveLogins::expired);
         if (said == null) return null;
+        String json = RustCore.driveLoginNeeded(flag, said, never != null);
+        if (json != null) {
+            try {
+                JsonArray array = JsonParser.parseString(json).getAsJsonArray();
+                if (array.size() >= 3) return new LoginNeeded(array.get(0).getAsString(), array.get(1).getAsBoolean(), array.get(2).getAsString());
+            } catch (RuntimeException ignored) {
+                // Fall through to the Java rule below.
+            }
+        }
         String family = family(flag);
         // The line's name need not name the drive; the source's message usually does.
         if (!needsScan(family) && needsScan(family(said))) family = family(said);
@@ -215,6 +240,16 @@ public final class DriveLogins {
     /** What the screen says once lines were refused for want of a login; empty if none was. */
     public static String loginText(java.util.Collection<LoginNeeded> needed) {
         if (needed.isEmpty()) return "";
+        JsonArray array = new JsonArray();
+        for (LoginNeeded item : needed) {
+            JsonObject object = new JsonObject();
+            object.addProperty("family", item.family());
+            object.addProperty("missing", item.missing());
+            object.addProperty("said", item.said());
+            array.add(object);
+        }
+        String rust = RustCore.driveLoginText(array.toString());
+        if (rust != null) return rust;
         List<String> never = new ArrayList<>();
         List<String> lost = new ArrayList<>();
         String said = "";
@@ -234,7 +269,8 @@ public final class DriveLogins {
         String family = family(flag);
         if (!needsScan(family) || !scanned.test(family)) return;
         int failed = Prefers.getInt(failedKey(family));
-        int now = ok ? 0 : Math.min(failed + 1, FAILING_PLAYS);
+        int rust = RustCore.driveFailedCount(failed, ok);
+        int now = rust >= 0 ? rust : (ok ? 0 : Math.min(failed + 1, FAILING_PLAYS));
         if (now != failed) Prefers.put(failedKey(family), now);
     }
 

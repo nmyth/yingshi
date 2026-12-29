@@ -13,6 +13,7 @@ import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import com.fongmi.android.tv.App;
+import com.github.catvod.rust.RustCore;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -82,6 +83,11 @@ public final class ExternalControl {
 
     /** The line for a key press, or null when it is an ordinary press on the remote. */
     static String keyDetail(String code, boolean media, boolean virtual, String screen) {
+        String rust = RustCore.externalKeyDetail(code, media, virtual, screen);
+        if (rust != null) return rust.isEmpty() ? null : rust;
+        return keyDetailFallback(code, media, virtual, screen);
+    }
+    private static String keyDetailFallback(String code, boolean media, boolean virtual, String screen) {
         if (!media && !virtual) return null;
         // A key the system could not name tells nothing, and a Sony BRAVIA sends them from a virtual device all
         // the time: 984 of its 1033 lines in three hours (2026-11-29), which used up every minute's lines.
@@ -90,11 +96,15 @@ public final class ExternalControl {
     }
 
     static String keyName(String code) {
+        String rust = RustCore.externalKeyName(code);
+        if (rust != null) return rust;
         if (code == null) return "?";
         return code.startsWith("KEYCODE_") ? code.substring(8) : code;
     }
 
     private static boolean isMediaKey(int code) {
+        int rust = RustCore.externalMediaKey(code);
+        if (rust >= 0) return rust == 1;
         return switch (code) {
             case KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP,
                  KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
@@ -113,6 +123,11 @@ public final class ExternalControl {
 
     /** Only the three actions a person or an automation asks for; what plugins tell the app (refresh, danmaku…) is not logged. */
     static String httpDetail(String job, String type, String remote) {
+        String rust = RustCore.externalHttpDetail(job, type, remote);
+        if (rust != null) return rust.isEmpty() ? null : rust;
+        return httpDetailFallback(job, type, remote);
+    }
+    private static String httpDetailFallback(String job, String type, String remote) {
         if (job == null) return null;
         boolean local = remote == null || remote.startsWith("127.") || remote.equals("::1") || remote.equals("0:0:0:0:0:0:0:1");
         return switch (job) {
@@ -170,6 +185,8 @@ public final class ExternalControl {
 
     /** A package name as it is, bounded; anything that is not one becomes "?". */
     static String pkg(String name) {
+        String rust = RustCore.externalPkg(name);
+        if (rust != null) return rust;
         if (name == null || !name.matches("[A-Za-z0-9_.]{1,80}")) return "?";
         return name;
     }

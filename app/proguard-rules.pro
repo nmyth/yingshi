@@ -2,6 +2,7 @@
 -keep class androidx.leanback.widget.** { *; }
 -keep class com.fongmi.quickjs.method.** { *; }
 -keep class com.fongmi.android.tv.bean.** { *; }
+-keep class com.github.catvod.rust.** { *; }
 
 # MPV's JNI bridge resolves the nested callback and stream interfaces by their
 # binary names (for example MPVLib$Stream). Keeping only the outer class lets

@@ -10,6 +10,7 @@ import android.os.Bundle;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.utils.FileUtil;
+import com.github.catvod.rust.RustCore;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,7 +41,9 @@ public final class PlaybackIntent {
                 list.add(key);
                 list.add(value);
             });
-            Uri data = url.startsWith("file://") || url.startsWith("/") ? FileUtil.getShareUri(url) : Uri.parse(url);
+            int share = RustCore.playbackFileShareUri(url);
+            boolean fileShare = share >= 0 ? share == 1 : url.startsWith("file://") || url.startsWith("/");
+            Uri data = fileShare ? FileUtil.getShareUri(url) : Uri.parse(url);
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
             intent.setDataAndType(data, "video/*");
@@ -57,8 +60,15 @@ public final class PlaybackIntent {
             if (data == null || data.getExtras() == null) return;
             long position = data.getExtras().getInt("position", 0);
             String endBy = data.getExtras().getString("end_by", "");
-            if ("playback_completion".equals(endBy)) App.post(onNext);
-            if ("user".equals(endBy)) seekTo.accept(position);
+            int action = RustCore.externalPlaybackAction(endBy);
+            if (action < 0) {
+                if ("playback_completion".equals(endBy)) App.post(onNext);
+                if ("user".equals(endBy)) seekTo.accept(position);
+            } else if (action == 1) {
+                App.post(onNext);
+            } else if (action == 2) {
+                seekTo.accept(position);
+            }
         } catch (Exception ignored) {
         }
     }

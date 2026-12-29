@@ -33,7 +33,7 @@ public class MaintenanceActivity extends AppCompatActivity {
         int padding = dp(24); content.setPadding(padding,padding,padding,padding); scroll.addView(content);
         setContentView(scroll);
         label("日志上传与诊断", 28);
-        label("影视仓+ " + BuildConfig.VERSION_NAME + " · " + BuildConfig.FLAVOR, 15);
+        label("影视 " + BuildConfig.VERSION_NAME + " · " + BuildConfig.FLAVOR, 15);
         usage = label("", 16); refreshUsage();
         label("日志上传", 22);
         label("遇到问题时上传诊断日志和设备信息（型号、系统、解码能力），不含账号、播放地址或片名。",14);

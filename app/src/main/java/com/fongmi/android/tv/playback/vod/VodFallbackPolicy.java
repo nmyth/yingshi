@@ -6,11 +6,17 @@ import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.resource.ResourceHealth;
+import com.github.catvod.rust.RustCore;
+import com.google.gson.Gson;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 class VodFallbackPolicy {
+
+    private static final Gson GSON = new Gson();
 
     private final VodPlaybackController controller;
     private final VodPlaybackState state;
@@ -91,17 +97,44 @@ class VodFallbackPolicy {
         int position = state.getFlagPosition();
         state.addFailedLine(flags.get(position));
         String episode = state.getHistory() == null ? "" : state.getHistory().getVodRemarks();
+        int next = RustCore.nextLine(lineInput(flags, position, episode));
+        if (next >= 0) {
+            switchToLine(flags.get(next));
+            return true;
+        }
+        if (next == -1) return false;
         // The line opened need not be the first, so go round: every line gets its turn once. A line that
         // clearly lacks the episode being watched is passed over; another source may have it (user
         // 2026-11-14: rather 第20集 from another source than another episode here).
         for (int i = 1; i < flags.size(); i++) {
             Flag flag = flags.get((position + i) % flags.size());
             if (state.hasFailedLine(flag) || state.needsLogin(flag) || flag.lacks(episode)) continue;
-            host.showSwitchLine(flag);
-            controller.fallbackFlag(flag);
+            switchToLine(flag);
             return true;
         }
         return false;
+    }
+
+    private void switchToLine(Flag flag) {
+        host.showSwitchLine(flag);
+        controller.fallbackFlag(flag);
+    }
+
+    private String lineInput(List<Flag> flags, int position, String episode) {
+        List<Boolean> failed = new ArrayList<>();
+        List<Boolean> login = new ArrayList<>();
+        List<Boolean> lacks = new ArrayList<>();
+        for (Flag flag : flags) {
+            failed.add(state.hasFailedLine(flag));
+            login.add(state.needsLogin(flag));
+            lacks.add(flag.lacks(episode));
+        }
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("failed", failed);
+        input.put("needsLogin", login);
+        input.put("lacksEpisode", lacks);
+        input.put("start", position);
+        return GSON.toJson(input);
     }
 
     private void fallbackToNextSource(boolean force) {

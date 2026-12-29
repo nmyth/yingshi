@@ -1,11 +1,14 @@
 package com.fongmi.android.tv.weather;
 
+import com.github.catvod.rust.RustCore;
 import com.google.gson.JsonObject;
 
 public final class WeatherInfo {
     public enum Kind { CLEAR, PARTLY_CLOUDY, CLOUDY, FOG, RAIN, SLEET, SNOW, THUNDER, UNKNOWN }
     private WeatherInfo() {}
     public static Kind kind(int code) {
+        int rust = RustCore.weatherKind(code);
+        if (rust >= 0 && rust < Kind.values().length) return Kind.values()[rust];
         return switch (code) {
             case 0 -> Kind.CLEAR;
             case 1, 2 -> Kind.PARTLY_CLOUDY;
@@ -19,6 +22,8 @@ public final class WeatherInfo {
         };
     }
     public static String describe(int code) {
+        String rust = RustCore.weatherDescribe(code);
+        if (rust != null) return rust;
         return switch (code) {
             case 0 -> "晴";
             case 1, 2 -> "多云";
@@ -43,6 +48,17 @@ public final class WeatherInfo {
      * Null unless it carries a believable temperature.
      */
     public static Current wttr(JsonObject json) {
+        String rust = RustCore.weatherWttr(json == null ? "null" : json.toString());
+        if (rust != null) {
+            if (rust.isEmpty()) return null;
+            int comma = rust.indexOf(',');
+            if (comma <= 0) return null;
+            try {
+                return new Current(Double.parseDouble(rust.substring(0, comma)), Integer.parseInt(rust.substring(comma + 1)));
+            } catch (NumberFormatException invalid) {
+                return null;
+            }
+        }
         try {
             JsonObject now = json.getAsJsonArray("current_condition").get(0).getAsJsonObject();
             double temperature = Double.parseDouble(now.get("temp_C").getAsString().trim());
@@ -57,6 +73,8 @@ public final class WeatherInfo {
 
     /** World Weather Online condition codes (wttr.in) as the WMO codes the icon and description know. */
     public static int fromWwo(int code) {
+        int rust = RustCore.weatherFromWwo(code);
+        if (rust != -2) return rust;
         return switch (code) {
             case 113 -> 0;
             case 116 -> 2;
@@ -90,6 +108,8 @@ public final class WeatherInfo {
      * good to a few minutes around sunrise and sunset.
      */
     public static boolean daylight(double latitude, double longitude, long utcMillis) {
+        int rust = RustCore.weatherDaylight(latitude, longitude, utcMillis);
+        if (rust >= 0) return rust == 1;
         double days = utcMillis / 86400000.0 + 2440587.5 - 2451545.0;
         double mean = Math.toRadians(normal(357.528 + 0.9856003 * days));
         double ecliptic = Math.toRadians(normal(280.460 + 0.9856474 * days) + 1.915 * Math.sin(mean) + 0.020 * Math.sin(2 * mean));

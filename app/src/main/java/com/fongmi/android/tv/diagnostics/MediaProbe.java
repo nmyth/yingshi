@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.diagnostics;
 
+import com.github.catvod.rust.RustCore;
+
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -9,7 +11,10 @@ import okhttp3.*;
 /** Bounded real-byte probe. Throughput evidence only, never claims decoded playback. */
 public final class MediaProbe {
     public record Result(long bytes, long elapsedMs, long firstResponseMs, String kind) {
-        public double mbps() { return elapsedMs <= 0 ? 0 : bytes * 8.0 / elapsedMs / 1000; }
+        public double mbps() {
+            double rust = RustCore.mediaProbeMbps(bytes, elapsedMs);
+            return rust >= 0 ? rust : elapsedMs <= 0 ? 0 : bytes * 8.0 / elapsedMs / 1000;
+        }
     }
     private volatile Call call;
     private volatile boolean canceled;
@@ -82,8 +87,9 @@ public final class MediaProbe {
                     continue;
                 }
                 String contentType = response.header("Content-Type", "").toLowerCase(Locale.ROOT);
-                if (prefix.startsWith("<") || prefix.startsWith("{") || contentType.contains("text/html") || contentType.contains("json"))
-                    throw new IOException("收到网页／配置或 DASH 清单，不能当作媒体速率");
+                int rejected = RustCore.mediaProbeRejected(prefix, contentType);
+                if (rejected < 0) rejected = prefix.startsWith("<") || prefix.startsWith("{") || contentType.contains("text/html") || contentType.contains("json") ? 1 : 0;
+                if (rejected == 1) throw new IOException("收到网页／配置或 DASH 清单，不能当作媒体速率");
                 long total = initial.length;
                 byte[] buffer = new byte[16384];
                 try {

@@ -5,6 +5,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
 
+import com.github.catvod.rust.RustCore;
+
 /** JVM-testable disk ring. Sealed snapshot files are never appended again. */
 public final class RingLog {
     private final File directory;
@@ -38,19 +40,26 @@ public final class RingLog {
 
     public synchronized void append(String record) throws IOException {
         // Bound characters before UTF-8 encoding; include final newline in hard cap.
-        int chars = (int) Math.min(4096, (segmentLimit - 1) / 4);
-        byte[] bytes = (record.substring(0, Math.min(record.length(), chars)).replace('\n', ' ') + "\n").getBytes(StandardCharsets.UTF_8);
+        String line = RustCore.ringLogRecord(record, segmentLimit);
+        if (line == null) {
+            int chars = (int) Math.min(4096, (segmentLimit - 1) / 4);
+            line = record.substring(0, Math.min(record.length(), chars)).replace('\n', ' ') + "\n";
+        }
+        byte[] bytes = line.getBytes(StandardCharsets.UTF_8);
         if (current != null && current.length() + bytes.length > segmentLimit) current = null;
         ensureRoom(bytes.length);
         if (current == null || !current.exists()) {
             lastSegment = Math.max(System.currentTimeMillis(), lastSegment + 1);
-            current = new File(directory, String.format(Locale.ROOT, "events-%019d-%s.log", lastSegment, UUID.randomUUID()));
+            String uuid = UUID.randomUUID().toString();
+            String name = RustCore.ringLogSegmentName(lastSegment, uuid);
+            if (name == null) name = String.format(Locale.ROOT, "events-%019d-%s.log", lastSegment, uuid);
+            current = new File(directory, name);
         }
         try (FileOutputStream out = new FileOutputStream(current, true)) { out.write(bytes); }
     }
 
     private List<File> files() {
-        File[] files = directory.listFiles(f -> f.isFile() && f.getName().matches("events-[0-9]+-[a-f0-9-]+\\.log"));
+        File[] files = directory.listFiles(f -> f.isFile() && isSegmentName(f.getName()));
         List<File> result = new ArrayList<>(files == null ? List.of() : Arrays.asList(files));
         result.sort(Comparator.comparing(File::getName));
         return result;
@@ -76,10 +85,16 @@ public final class RingLog {
     }
 
     private File resolve(Entry entry) throws IOException {
-        if (!entry.name.matches("events-[0-9]+-[a-f0-9-]+\\.log")) throw new IOException("Invalid segment");
+        if (!isSegmentName(entry.name)) throw new IOException("Invalid segment");
         File file = new File(directory, entry.name).getCanonicalFile();
         if (!directory.equals(file.getParentFile())) throw new IOException("Invalid segment path");
         return file;
+    }
+
+    private static boolean isSegmentName(String name) {
+        int rust = RustCore.ringLogSegmentValid(name);
+        if (rust >= 0) return rust == 1;
+        return name.matches("events-[0-9]+-[a-f0-9-]+\\.log");
     }
 
     /** Bounded read; aborts if rotation removed any segment. HTTP uploader must not retry partial bodies. */

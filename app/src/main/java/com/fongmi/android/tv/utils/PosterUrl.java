@@ -1,9 +1,13 @@
 package com.fongmi.android.tv.utils;
 
+import com.github.catvod.rust.RustCore;
+
 /** Repairs only malformed forms actually observed in source image fields. */
 public final class PosterUrl {
     private PosterUrl() {}
     public static String normalize(String value) {
+        String rust = RustCore.posterNormalize(value);
+        if (rust != null) return rust;
         if (value == null) return "";
         String url = value.trim();
         if (url.startsWith("/空https://") || url.startsWith("/空http://")) url = url.substring(2);

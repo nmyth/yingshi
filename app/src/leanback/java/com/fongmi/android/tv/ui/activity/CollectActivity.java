@@ -47,6 +47,7 @@ import com.fongmi.android.tv.ui.presenter.DiscoveryPresenter;
 import com.fongmi.android.tv.ui.presenter.VodPresenter;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Task;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Trans;
 import com.google.common.util.concurrent.FluentFuture;
 import com.google.common.util.concurrent.MoreExecutors;
@@ -327,22 +328,41 @@ public class CollectActivity extends BaseActivity implements VodPresenter.OnClic
      * spell (pinyin, English text or word initials); unrelated last.
      */
     private int letterScore(String name) {
+        String title = rustText(name);
         for (int i = 0; i < termRankers.size(); i++) {
+            int score = RustCore.rankScore(title, rustText(terms.get(i)));
+            if (score >= 0) {
+                if (score < RELATED) return i * TERM_STEP + score;
+                continue;
+            }
             SearchResultRanker.Query term = termRankers.get(i);
             if (term.related(name)) return i * TERM_STEP + term.score(name);
         }
         // The letters as text (an English title, a bilibili upload named xcjc), never a two-letter overlap.
-        if (queryRanker.related(name)) return termRankers.size() * TERM_STEP + queryRanker.score(name);
+        int score = RustCore.rankScore(title, rustText(keyword()));
+        if (score >= 0) {
+            if (score < RELATED) return termRankers.size() * TERM_STEP + score;
+        } else if (queryRanker.related(name)) {
+            return termRankers.size() * TERM_STEP + queryRanker.score(name);
+        }
         if (ShortDramaTitles.contains(name, letters)) return termRankers.size() * TERM_STEP + 50_000;
         return NOT_RELATED;
     }
 
     // Above every candidate's score: from the fifth candidate on it passes SearchResultRanker's UNRELATED.
     private static final int TERM_STEP = 60_000, NOT_RELATED = 10_000_000;
+    private static final int RELATED = 50_000;
 
     /** By relevance alone, whatever the source (bilibili is no longer put last, user 2026-11-03). */
     private int rank(Vod item) {
-        return letters != null ? letterScore(item.getName()) : queryRanker.score(item.getName());
+        if (letters != null) return letterScore(item.getName());
+        int score = RustCore.rankScore(rustText(item.getName()), rustText(keyword()));
+        return score >= 0 ? score : queryRanker.score(item.getName());
+    }
+
+    /** The Rust ranker holds no conversion table; titles reach it already simplified. */
+    private static String rustText(String value) {
+        return value == null ? "" : Trans.t2s(false, value);
     }
 
     private void append(List<Vod> batch, boolean immediate) {

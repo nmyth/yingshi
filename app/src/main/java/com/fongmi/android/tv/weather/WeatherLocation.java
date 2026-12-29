@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.weather;
 
+import com.github.catvod.rust.RustCore;
+import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import java.util.Locale;
 import java.util.Set;
@@ -7,13 +9,27 @@ import java.util.Set;
 /** Location identity and language are independent of the phone's UI language. */
 public record WeatherLocation(String city, String country, double latitude, double longitude, boolean approximate) {
     public WeatherLocation {
-        if (!Double.isFinite(latitude) || !Double.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180)
-            throw new IllegalArgumentException("Invalid coordinates");
+        if (!validCoordinates(latitude, longitude)) throw new IllegalArgumentException("Invalid coordinates");
         country = country == null ? "" : country.toUpperCase(Locale.ROOT);
         city = city == null ? "" : city.trim();
     }
-    public static boolean chinese(String country) { return country != null && Set.of("CN", "HK", "MO", "TW").contains(country.toUpperCase(Locale.ROOT)); }
-    public static String language(String country) { return chinese(country) ? "zh-CN" : "en"; }
+
+    private static boolean validCoordinates(double latitude, double longitude) {
+        int rust = RustCore.weatherValidCoordinates(latitude, longitude);
+        return rust >= 0 ? rust == 1
+                : Double.isFinite(latitude) && Double.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
+    }
+
+    public static boolean chinese(String country) {
+        int rust = RustCore.weatherChinese(country);
+        return rust >= 0 ? rust == 1
+                : country != null && Set.of("CN", "HK", "MO", "TW").contains(country.toUpperCase(Locale.ROOT));
+    }
+
+    public static String language(String country) {
+        String rust = RustCore.weatherLanguage(country);
+        return rust != null ? rust : chinese(country) ? "zh-CN" : "en";
+    }
     public static WeatherLocation fromIp(JsonObject data) {
         if (!data.has("success") || !data.get("success").getAsBoolean()) throw new IllegalArgumentException("Location unavailable");
         return new WeatherLocation(data.get("city").getAsString(), data.get("country_code").getAsString(),
@@ -30,6 +46,12 @@ public record WeatherLocation(String city, String country, double latitude, doub
      * but the mainland, which keeps the ipwho.is path.
      */
     public static Place ipip(JsonObject data) {
+        String rust = RustCore.weatherIpip(data == null ? "null" : data.toString());
+        if (rust != null) {
+            if (rust.isEmpty()) return null;
+            String[] parts = new Gson().fromJson(rust, String[].class);
+            return parts == null || parts.length < 2 ? null : new Place(parts[0], parts[1]);
+        }
         if (data == null || !"ok".equals(text(data, "ret")) || !data.has("data") || !data.get("data").isJsonObject()) return null;
         JsonObject body = data.getAsJsonObject("data");
         if (!body.has("location") || !body.get("location").isJsonArray()) return null;
@@ -43,6 +65,19 @@ public record WeatherLocation(String city, String country, double latitude, doub
 
     /** The Open-Meteo geocoding result for that place: same province, the city itself, else its capital. */
     public static WeatherLocation pick(JsonObject data, Place place) {
+        String rust = RustCore.weatherPick(data == null ? "null" : data.toString(), place.province(), place.city());
+        if (rust != null) {
+            if (rust.isEmpty()) return null;
+            int comma = rust.indexOf(',');
+            if (comma <= 0) return null;
+            try {
+                double lat = Double.parseDouble(rust.substring(0, comma)), lon = Double.parseDouble(rust.substring(comma + 1));
+                String shown = place.city().isEmpty() ? place.province() : place.city();
+                return new WeatherLocation(shown, "CN", lat, lon, true);
+            } catch (NumberFormatException invalid) {
+                return null;
+            }
+        }
         if (data == null || !data.has("results") || !data.get("results").isJsonArray()) return null;
         String province = bare(place.province());
         String city = bare(place.city());
@@ -77,6 +112,8 @@ public record WeatherLocation(String city, String country, double latitude, doub
 
     /** 广东省 / 北京市 / 延边朝鲜族自治州 compare as 广东 / 北京 / 延边朝鲜族. */
     static String bare(String name) {
+        String rust = RustCore.weatherBare(name);
+        if (rust != null) return rust;
         String value = name == null ? "" : name.trim();
         for (String suffix : new String[]{"维吾尔自治区", "壮族自治区", "回族自治区", "自治区", "自治州", "特别行政区", "地区", "省", "市", "盟"})
             if (value.length() > suffix.length() && value.endsWith(suffix)) return value.substring(0, value.length() - suffix.length());
@@ -84,10 +121,15 @@ public record WeatherLocation(String city, String country, double latitude, doub
     }
 
     public String displayCity() {
-        if (chinese(country) && city.codePoints().noneMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN)) return "当前位置";
+        boolean han = city.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN);
+        String rust = RustCore.weatherDisplayCity(city, country, han);
+        if (rust != null) return rust;
+        if (chinese(country) && !han) return "当前位置";
         return city.isEmpty() ? (country.isEmpty() || chinese(country) ? "当前位置" : "Current location") : city;
     }
     public boolean sameArea(double lat, double lon) {
+        int rust = RustCore.weatherSameArea(latitude, longitude, lat, lon);
+        if (rust >= 0) return rust == 1;
         if (!Double.isFinite(lat) || !Double.isFinite(lon)) return false;
         double a = Math.toRadians(latitude - lat), b = Math.toRadians(longitude - lon);
         double h = Math.sin(a / 2) * Math.sin(a / 2) + Math.cos(Math.toRadians(lat)) * Math.cos(Math.toRadians(latitude)) * Math.sin(b / 2) * Math.sin(b / 2);

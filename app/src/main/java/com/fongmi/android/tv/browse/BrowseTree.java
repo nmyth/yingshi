@@ -11,6 +11,7 @@ import androidx.media3.common.MediaMetadata;
 
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.player.media.MediaItemFactory;
+import com.github.catvod.rust.RustCore;
 import com.google.common.collect.ImmutableList;
 
 import java.util.Map;
@@ -134,6 +135,8 @@ public class BrowseTree {
     }
 
     static int wrapIndex(int current, int delta, int count) {
+        int rust = RustCore.browseWrapIndex(current, delta, count);
+        if (rust != Integer.MIN_VALUE) return rust;
         return ((current + delta) % count + count) % count;
     }
 
@@ -143,6 +146,10 @@ public class BrowseTree {
 
     @NonNull
     static ImmutableList<MediaItem> page(@NonNull ImmutableList<MediaItem> items, int page, int pageSize) {
+        int[] rust = RustCore.browsePageRange(page, pageSize, items.size());
+        if (rust != null && rust.length == 2) {
+            return rust[0] == rust[1] ? ImmutableList.of() : ImmutableList.copyOf(items.subList(rust[0], rust[1]));
+        }
         if (pageSize <= 0) return items;
         long fromLong = Math.max(0, page) * (long) pageSize;
         if (fromLong >= items.size()) return ImmutableList.of();

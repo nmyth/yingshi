@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.utils;
 
+import com.github.catvod.rust.RustCore;
+
 import java.util.regex.Pattern;
 
 /**
@@ -19,6 +21,9 @@ public final class NoticeFilter {
     }
 
     public static boolean unwanted(CharSequence text) {
-        return text != null && REQUEST_ERROR.matcher(text).matches();
+        if (text == null) return false;
+        int rust = RustCore.noticeUnwanted(text.toString());
+        if (rust >= 0) return rust == 1;
+        return REQUEST_ERROR.matcher(text).matches();
     }
 }

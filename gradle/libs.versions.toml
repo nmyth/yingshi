@@ -13,7 +13,7 @@ leanback = "1.2.0"
 lifecycleService = "2.11.1"
 media = "1.8.0"
 # Media3 with the FongMi overlay, built by scripts/build_media3.py into the repository settings.gradle names.
-media3 = "1.11.1-ysc"
+media3 = "1.12.0-ysc3"
 palette = "1.1.0"
 preference = "1.2.1"
 recyclerview = "1.4.0"
@@ -133,3 +133,8 @@ glide = ["glide", "glide-annotations", "glide-avif-integration", "glide-okhttp3-
 jupnp = ["org-jupnp", "org-jupnp-android", "org-jupnp-support"]
 media3 = ["media3-common", "media3-datasource-okhttp", "media3-effect", "media3-exoplayer", "media3-exoplayer-dash", "media3-exoplayer-hls", "media3-mpvplayer", "media3-session", "media3-ui", "media3-ui-danmaku"]
 okhttp = ["okhttp", "okhttp-dnsoverhttps", "okhttp-logging-interceptor"]
+
+
+
+
+

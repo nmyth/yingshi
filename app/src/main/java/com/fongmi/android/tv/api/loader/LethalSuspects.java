@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.api.loader;
 
+import com.github.catvod.rust.RustCore;
+
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -19,7 +21,7 @@ import java.util.Map;
  */
 final class LethalSuspects {
 
-    static final int MAX = 64;
+    static final int MAX = RustCore.pluginLethalMax();
 
     private final Map<String, Long> entries = new LinkedHashMap<>();
     private final long keepMs;
@@ -52,9 +54,17 @@ final class LethalSuspects {
             changed = true;
         }
         Iterator<String> oldest = entries.keySet().iterator();
-        while (entries.size() > MAX && oldest.hasNext()) {
-            oldest.next();
-            oldest.remove();
+        int evictions = RustCore.pluginCacheEvictions(entries.size(), MAX);
+        if (evictions >= 0) {
+            for (int i = 0; i < evictions && oldest.hasNext(); i++) {
+                oldest.next();
+                oldest.remove();
+            }
+        } else {
+            while (entries.size() > MAX && oldest.hasNext()) {
+                oldest.next();
+                oldest.remove();
+            }
         }
         return changed;
     }
@@ -63,8 +73,10 @@ final class LethalSuspects {
     synchronized boolean expire(long now) {
         boolean changed = false;
         for (Iterator<Long> times = entries.values().iterator(); times.hasNext(); ) {
-            long age = now - times.next();
-            if (age >= 0 && age < keepMs) continue;
+            long storedAt = times.next();
+            int rust = RustCore.pluginCacheFresh(storedAt, now, keepMs);
+            long age = now - storedAt;
+            if (rust >= 0 ? rust == 1 : age >= 0 && age < keepMs) continue;
             times.remove();
             changed = true;
         }

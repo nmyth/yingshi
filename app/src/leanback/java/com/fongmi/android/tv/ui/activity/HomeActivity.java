@@ -38,6 +38,7 @@ import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.databinding.ActivityHomeBinding;
 import com.fongmi.android.tv.db.BackupManager;
+import com.fongmi.android.tv.db.LegacyMigration;
 import com.fongmi.android.tv.diagnostics.DiagnosticLog;
 import com.fongmi.android.tv.diagnostics.StartupGuard;
 import com.fongmi.android.tv.event.CastEvent;
@@ -161,6 +162,7 @@ public class HomeActivity extends BaseActivity implements com.fongmi.android.tv.
         setRecyclerView();
         setViewModel();
         setFunc();
+        migrateLegacy();
         initConfig();
         setLogo();
         discovery = new com.fongmi.android.tv.ui.custom.HomeDiscovery(this, mBinding, this::renderDiscovery, this::getHistory);
@@ -277,6 +279,20 @@ public class HomeActivity extends BaseActivity implements com.fongmi.android.tv.
         VodConfig.get().init().preferSaved().load(getCallback());
         LiveConfig.get().init().load();
         WallConfig.get().init();
+    }
+
+    private void migrateLegacy() {
+        int count = LegacyMigration.importNow();
+        if (count > 0) {
+            Notify.show("已迁移旧版数据：" + count + " 个配置");
+            return;
+        }
+        LegacyMigration.requestPermissionOnce(this, () -> {
+            if (LegacyMigration.importNow() > 0) {
+                Notify.show("已迁移旧版数据");
+                VodConfig.get().init().preferSaved().load(getCallback());
+            }
+        });
     }
 
     private Callback getCallback() {

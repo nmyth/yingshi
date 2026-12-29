@@ -7,6 +7,7 @@ import com.fongmi.android.tv.diagnostics.DiagnosticLog;
 import com.fongmi.android.tv.resource.ResourceHealth;
 import com.github.catvod.utils.Crypto;
 import com.github.catvod.utils.Path;
+import com.github.catvod.rust.RustCore;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -84,9 +85,15 @@ public final class VodDetailCache {
             File file = file(config, key, id);
             if (!file.isFile()) return null;
             JsonObject record = JsonParser.parseString(Path.read(file)).getAsJsonObject();
-            long age = now - record.get("savedAt").getAsLong();
-            if (record.get("version").getAsInt() != VERSION || age < 0 || age >= TTL_MS
-                    || !config.equals(string(record.get("config"))) || !key.equals(string(record.get("key"))) || !id.equals(string(record.get("id")))) {
+            int savedVersion = record.get("version").getAsInt();
+            long savedAt = record.get("savedAt").getAsLong();
+            boolean configMatches = config.equals(string(record.get("config")));
+            boolean keyMatches = key.equals(string(record.get("key")));
+            boolean idMatches = id.equals(string(record.get("id")));
+            int rust = RustCore.cacheValid(savedVersion, VERSION, savedAt, now, TTL_MS, configMatches, keyMatches, idMatches);
+            long age = now - savedAt;
+            if (rust == 0 || (rust < 0 && (savedVersion != VERSION || age < 0 || age >= TTL_MS
+                    || !configMatches || !keyMatches || !idMatches))) {
                 file.delete();
                 return null;
             }
@@ -105,8 +112,15 @@ public final class VodDetailCache {
 
     private static void prune(File dir) {
         File[] files = dir.listFiles((parent, name) -> name.endsWith(".json"));
-        if (files == null || files.length <= MAX_TITLES) return;
+        if (files == null) return;
+        int excess = RustCore.cachePruneExcess(files.length, MAX_TITLES);
+        if (excess == 0) return;
         Arrays.sort(files, Comparator.comparingLong(File::lastModified).reversed());
+        if (excess > 0) {
+            for (int i = files.length - excess; i < files.length; i++) files[i].delete();
+            return;
+        }
+        if (files.length <= MAX_TITLES) return;
         for (int i = MAX_TITLES; i < files.length; i++) files[i].delete();
     }
 }

@@ -13,7 +13,7 @@ public final class SourceManager {
             .callTimeout(6, java.util.concurrent.TimeUnit.SECONDS).build();
     private static String autoName(String url) {
         Config existing = com.fongmi.android.tv.db.AppDatabase.get().getConfigDao().find(url,0);
-        if (existing != null && existing.getName() != null && !existing.getName().trim().isEmpty()) return existing.getName();
+        if (existing != null && usable(existing.getName())) return existing.getName();
         try (okhttp3.Response response = namesClient.newCall(new okhttp3.Request.Builder().url(url).build()).execute()) {
             if (!response.isSuccessful() || response.body() == null) return SourceNames.fallback(url);
             int limit = 2 * 1024 * 1024;
@@ -24,7 +24,7 @@ public final class SourceManager {
             int count;
             while (buffer.size() <= limit && (count = stream.read(chunk,0,Math.min(chunk.length,limit+1-buffer.size()))) != -1) buffer.write(chunk,0,count);
             byte[] bytes = buffer.toByteArray();
-            if (bytes.length > limit) return SourceNames.fallback(url);
+            if (tooLarge(bytes.length)) return SourceNames.fallback(url);
             String json = com.fongmi.android.tv.api.Decoder.decodeConfig(response.request().url().toString(), new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
             String label = SourceNames.metadata(com.github.catvod.utils.Json.parse(json).getAsJsonObject());
             if (!label.isEmpty()) return label;
@@ -33,17 +33,33 @@ public final class SourceManager {
     }
     public static Config save(String name, String address) {
         String url = SourceInput.url(address);
-        boolean automatic = name == null || name.trim().isEmpty();
+        boolean automatic = automatic(name);
         String label = automatic ? autoName(url) : SourceInput.name(name, url);
         Config item;
         synchronized (SourceManager.class) {
             Config existing = com.fongmi.android.tv.db.AppDatabase.get().getConfigDao().find(url,0);
-            if (automatic && existing != null && existing.getName() != null && !existing.getName().trim().isEmpty()) label = existing.getName();
+            if (automatic && existing != null && usable(existing.getName())) label = existing.getName();
             item = Config.find(url, label, 0).save();
         } // Never marks an added line as active.
         EventBus.getDefault().post(new Saved(label));
         return item;
     }
+
+    private static boolean automatic(String name) {
+        int rust = com.github.catvod.rust.RustCore.sourceAutomaticName(name);
+        return rust >= 0 ? rust == 1 : name == null || name.trim().isEmpty();
+    }
+
+    private static boolean usable(String name) {
+        int rust = com.github.catvod.rust.RustCore.sourceUsableName(name);
+        return rust >= 0 ? rust == 1 : name != null && !name.trim().isEmpty();
+    }
+
+    private static boolean tooLarge(int bytes) {
+        int rust = com.github.catvod.rust.RustCore.sourceMetadataTooLarge(bytes);
+        return rust >= 0 ? rust == 1 : bytes > 2 * 1024 * 1024;
+    }
+
     public static boolean busy() { return switching.get(); }
     public static void activate(Config item, Callback callback) {
         if (!switching.compareAndSet(false, true)) { callback.error("正在切换线路，请稍候"); return; }

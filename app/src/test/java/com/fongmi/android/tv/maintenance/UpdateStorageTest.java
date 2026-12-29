@@ -18,4 +18,27 @@ public class UpdateStorageTest {
         folder.delete();
         assertThrows(IOException.class, () -> UpdateStorage.availableFor(new File(folder,"new.apk")));
     }
+
+    @Test public void keepsThePackageTwicePlusTheReserve() {
+        assertEquals(20_000_000L, UpdateStorage.required(0));
+        assertEquals(120_000_000L, UpdateStorage.required(50_000_000L));
+        assertTrue(UpdateStorage.enough(120_000_000L, 50_000_000L));
+        assertFalse(UpdateStorage.enough(119_999_999L, 50_000_000L));
+    }
+
+    @Test public void matchesOnlyVerifiedPackageTempFiles() {
+        assertTrue(UpdateStorage.cacheFile("ysc-update-127-123456.apk"));
+        assertFalse(UpdateStorage.cacheFile("ysc-update-127.apk.part"));
+        assertFalse(UpdateStorage.cacheFile("other.apk"));
+        assertFalse(UpdateStorage.cacheFile("ysc-update-127.apk/"));
+        assertFalse(UpdateStorage.cacheFile(null));
+    }
+
+    @Test public void expiresOnlyAfterAWholeDay() {
+        long now = 2_000_000_000_000L;
+        assertFalse(UpdateStorage.cacheExpired(now, now - 86_400_000L));
+        assertTrue(UpdateStorage.cacheExpired(now, now - 86_400_000L - 1));
+        assertTrue(UpdateStorage.cacheExpired(now, 0));
+        assertFalse(UpdateStorage.cacheExpired(now, now + 1));
+    }
 }

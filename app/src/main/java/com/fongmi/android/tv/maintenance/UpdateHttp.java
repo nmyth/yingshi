@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.maintenance;
 
+import com.github.catvod.rust.RustCore;
+
 import java.io.IOException;
 import java.util.List;
 import java.util.Set;
@@ -108,6 +110,13 @@ public final class UpdateHttp {
     }
 
     static HttpUrl validate(String url) throws IOException {
+        String rust = RustCore.updateHttpValidate(url);
+        if (rust != null) {
+            if (!rust.isEmpty()) throw new IOException(rust);
+            HttpUrl parsed = HttpUrl.parse(url);
+            if (parsed == null) throw new IOException("更新服务地址无效");
+            return parsed;
+        }
         HttpUrl parsed = url == null ? null : HttpUrl.parse(url);
         if (parsed == null || !parsed.username().isEmpty() || !parsed.password().isEmpty())
             throw new IOException("更新服务地址无效");
@@ -125,10 +134,14 @@ public final class UpdateHttp {
     }
 
     static boolean isRedirect(int code) {
+        int rust = RustCore.updateHttpIsRedirect(code);
+        if (rust >= 0) return rust == 1;
         return code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
     }
 
     static String apiError(HttpUrl url, int code, String remaining, String retryAfter) {
+        String rust = RustCore.updateHttpApiError(url.host(), code, remaining, retryAfter);
+        if (rust != null) return rust.isEmpty() ? null : rust;
         if (!url.host().equals("api.github.com")) return null;
         if (code == 429 || code == 403 && ("0".equals(remaining) || retryAfter != null))
             return "GitHub 检查次数暂时受限，请稍后重试";

@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.source;
 
+import com.github.catvod.rust.RustCore;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.net.URI;
@@ -13,11 +14,16 @@ public final class SourceNames {
             JsonElement value = object.get(key);
             if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) continue;
             String name = value.getAsString().trim();
+            int rust = RustCore.sourceMetadataName(name);
+            if (rust == 1) return name;
+            if (rust == 0) continue;
             if (!name.isEmpty() && name.length() <= 60 && name.chars().noneMatch(Character::isISOControl)) return name;
         }
         return "";
     }
     public static String fallback(String url) {
+        String rust = RustCore.sourceFallback(url);
+        if (rust != null) return rust.isEmpty() ? SourceInput.host(url) : rust;
         URI uri = URI.create(url);
         String path = uri.getPath();
         String file = path == null ? "" : path.substring(path.lastIndexOf('/')+1);

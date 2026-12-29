@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.ui.episode;
 
+import com.github.catvod.rust.RustCore;
+
 /**
  * How a line's episodes are cut into ranges (1-30, 31-60 …) and how many columns their labels need
  * (user 2026-11-29). The rule counts episodes, not rows of the grid (user 2026-12-05): a range was five
@@ -18,6 +20,8 @@ public record EpisodeRanges(int count, int size) {
     private static final int[] COLUMNS = {6, 4, 2};
 
     public static EpisodeRanges of(int count) {
+        long packed = RustCore.episodeRangePlan(count);
+        if (packed >= 0) return new EpisodeRanges((int) (packed >>> 32), (int) packed);
         if (count <= WHOLE) return new EpisodeRanges(Math.max(0, count), Math.max(1, count));
         int size = SIZE;
         while (ranges(count, size) > MAX_RANGES) size *= 2;
@@ -30,6 +34,8 @@ public record EpisodeRanges(int count, int size) {
 
     /** The most columns whose card still shows the widest label whole; two when even that cuts it. */
     public static int columns(int widestLabel, int gridWidth, int gap, int cardPadding) {
+        int chosen = RustCore.episodeRangeColumns(widestLabel, gridWidth, gap, cardPadding);
+        if (chosen > 0) return chosen;
         for (int columns : COLUMNS) if (labelWidth(gridWidth, columns, gap, cardPadding) >= widestLabel) return columns;
         return COLUMNS[COLUMNS.length - 1];
     }

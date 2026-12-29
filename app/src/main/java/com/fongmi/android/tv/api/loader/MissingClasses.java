@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.api.loader;
 
+import com.github.catvod.rust.RustCore;
+
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -13,8 +15,8 @@ import java.util.Map;
  */
 final class MissingClasses {
 
-    static final long KEEP_MS = 30L * 24 * 60 * 60 * 1000;
-    static final int MAX = 1024;
+    static final long KEEP_MS = RustCore.pluginMissingKeepMs();
+    static final int MAX = RustCore.pluginMissingMax();
 
     private record Entry(String artifact, long time) {
     }
@@ -52,6 +54,8 @@ final class MissingClasses {
     synchronized boolean known(String api, String artifact, long now) {
         Entry entry = entries.get(api);
         if (entry == null || artifact == null || !entry.artifact().equals(artifact)) return false;
+        int rust = RustCore.pluginCacheFresh(entry.time(), now, keepMs);
+        if (rust >= 0) return rust == 1;
         long age = now - entry.time();
         return age >= 0 && age < keepMs;
     }
@@ -63,9 +67,17 @@ final class MissingClasses {
         entries.remove(api);
         entries.put(api, new Entry(artifact, now));
         Iterator<String> oldest = entries.keySet().iterator();
-        while (entries.size() > MAX && oldest.hasNext()) {
-            oldest.next();
-            oldest.remove();
+        int evictions = RustCore.pluginCacheEvictions(entries.size(), MAX);
+        if (evictions >= 0) {
+            for (int i = 0; i < evictions && oldest.hasNext(); i++) {
+                oldest.next();
+                oldest.remove();
+            }
+        } else {
+            while (entries.size() > MAX && oldest.hasNext()) {
+                oldest.next();
+                oldest.remove();
+            }
         }
         return true;
     }

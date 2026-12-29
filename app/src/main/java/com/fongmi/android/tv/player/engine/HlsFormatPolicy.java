@@ -4,6 +4,8 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;
 
+import com.github.catvod.rust.RustCore;
+
 /** Evidence based HLS detection used by engine format recovery. */
 public final class HlsFormatPolicy {
 
@@ -16,6 +18,8 @@ public final class HlsFormatPolicy {
      * reinterpret a progressive/cloud URL as an HLS manifest.
      */
     public static boolean hasHlsEvidence(String format, String url) {
+        int rust = RustCore.hlsEvidence(format, url);
+        if (rust >= 0) return rust == 1;
         String mime = normalizeMime(format);
         if (isHlsMime(mime)) return true;
         if (!isUnspecifiedMime(mime)) return false;

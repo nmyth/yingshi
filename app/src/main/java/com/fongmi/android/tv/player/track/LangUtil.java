@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.player.track;
 
+import com.github.catvod.rust.RustCore;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -28,6 +30,13 @@ public final class LangUtil {
         Locale locale = Locale.getDefault();
         String preferred = normalize(locale.toLanguageTag());
         String language = normalize(languageTag);
+        Locale trackLocale = Locale.forLanguageTag(language);
+        boolean preferredChinese = isChinese(locale);
+        boolean trackChinese = LANGUAGE_CHINESE.equals(trackLocale.getLanguage());
+        int rust = RustCore.preferredTextLanguageScore(preferred, locale.getLanguage(), preferredChinese,
+                preferredChinese && isTraditionalChinese(locale), language, trackLocale.getLanguage(),
+                trackChinese, trackChinese && isTraditionalChinese(trackLocale));
+        if (rust >= 0) return rust;
         if (language.isEmpty()) return 0;
         if (language.equals(preferred)) return SCORE_EXACT;
         if (isChinese(locale)) return getChineseScore(locale, language);

@@ -4,6 +4,7 @@ import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.diagnostics.DiagnosticLog;
 import com.github.catvod.utils.Crypto;
 import com.github.catvod.utils.Prefers;
+import com.github.catvod.rust.RustCore;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -83,6 +84,8 @@ public final class SourceBench {
     public synchronized long remaining(String id) {
         Entry entry = entries.get(id);
         if (entry == null || entry.until == 0) return 0;
+        long rust = RustCore.sourceBenchRemaining(entry.until, clock.getAsLong());
+        if (rust != Long.MIN_VALUE) return rust;
         long left = entry.until - clock.getAsLong();
         // Further ahead than a rest can be: the clock moved back, as on TVs without a battery-backed clock.
         return left > 0 && left <= REST_MS ? left : 0;
@@ -91,9 +94,11 @@ public final class SourceBench {
     public synchronized void failed(String id) {
         if (id == null || id.isEmpty() || resting(id)) return;
         Entry entry = entries.computeIfAbsent(id, key -> new Entry());
-        entry.rounds = Math.min(entry.rounds + 1, FAILED_ROUNDS);
+        int rounds = RustCore.sourceBenchFailedRound(entry.rounds);
+        entry.rounds = rounds >= 0 ? rounds : Math.min(entry.rounds + 1, FAILED_ROUNDS);
         if (entry.rounds >= FAILED_ROUNDS) {
-            entry.until = clock.getAsLong() + REST_MS;
+            long until = RustCore.sourceBenchRestUntil(clock.getAsLong());
+            entry.until = until != Long.MIN_VALUE ? until : clock.getAsLong() + REST_MS;
             report.accept("rest=" + Crypto.md5(id));
         }
         save();

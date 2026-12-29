@@ -35,7 +35,7 @@ python -m unittest discover -s scripts -v
 ```powershell
 .\gradlew.bat -PtestAbi=x86_64 :app:assembleLeanbackDebug
 python scripts/emulator.py install -r app/build/outputs/apk/leanback/debug/app-leanback-x86_64-debug.apk
-python scripts/emulator.py shell am start -n com.yingshicang.player/com.fongmi.android.tv.ui.activity.HomeActivity
+python scripts/emulator.py shell am start -n com.yingshi.player/com.fongmi.android.tv.ui.activity.HomeActivity
 python scripts/ui.py
 ```
 
@@ -79,9 +79,9 @@ python scripts/release.py publish    # 把 Release/<版本>/ 发布到 GitHub，
 
 ```powershell
 New-Item -ItemType Directory -Path Release/3.7.1
-Copy-Item -LiteralPath app/build/outputs/apk/leanback/release/leanback-arm64_v8a.apk -Destination Release/3.7.1/YingShiCang-3.7.1-tv-arm64-v8a.apk
-Copy-Item -LiteralPath app/build/outputs/apk/leanback/release/leanback-armeabi_v7a.apk -Destination Release/3.7.1/YingShiCang-3.7.1-tv-armeabi-v7a.apk
-python scripts/github_release_manifest.py --arm64 Release/3.7.1/YingShiCang-3.7.1-tv-arm64-v8a.apk --armv7 Release/3.7.1/YingShiCang-3.7.1-tv-armeabi-v7a.apk --output Release/3.7.1/release-manifest.json
+Copy-Item -LiteralPath app/build/outputs/apk/leanback/release/leanback-arm64_v8a.apk -Destination Release/3.7.1/yingshi-3.7.1-tv-arm64-v8a.apk
+Copy-Item -LiteralPath app/build/outputs/apk/leanback/release/leanback-armeabi_v7a.apk -Destination Release/3.7.1/yingshi-3.7.1-tv-armeabi-v7a.apk
+python scripts/github_release_manifest.py --arm64 Release/3.7.1/yingshi-3.7.1-tv-arm64-v8a.apk --armv7 Release/3.7.1/yingshi-3.7.1-tv-armeabi-v7a.apk --output Release/3.7.1/release-manifest.json
 ```
 
 生成器需要 Python 3.10+、Java 和 Android SDK build-tools。默认从 `ANDROID_HOME` / `ANDROID_SDK_ROOT` 选择最新稳定 build-tools，从 `JAVA_HOME` / `PATH` 找 Java；可用 `--sdk` 或 `--aapt`、`--apksigner-jar`、`--java` 显式指定工具。它实际检查包名、两个 TV 架构、正式签名及非 debug、相同版本与最低系统要求，读取真实大小和 SHA-256，只生成本地清单。默认拒绝覆盖已有清单；仅重新生成尚未发布的本地清单时使用 `--overwrite`。APK 在生成清单后不得修改或改名。
@@ -104,7 +104,7 @@ GitHub 发版流程：
 
 所有附件名（包括额外说明文件）只能使用 ASCII 字母、数字、点、下划线、连字符，首字符必须是字母或数字，总长不超过200，且不能含 `..`。附件必须非空、上传完成，单文件不超过300MB；例如可用 `INSTALL.txt`，不要使用中文附件名。
 
-提交代码或 `git push` 本身不会发布 APK。仓库没有自动发布流程；需要按上述流程在 [GitHub Releases](https://github.com/LuckyWDGS/YingShiCang/releases) 发布，也可以用 GitHub CLI：`gh release create v3.7.1 --verify-tag --title "影视仓 3.7.1" --notes-file Release/3.7.1/RELEASE_NOTES.md --latest` 后面加两个 APK 和 `release-manifest.json`。此聚合生成器面向 TV `leanback`，不能用作手机版更新清单。
+提交代码或 `git push` 本身不会发布 APK。仓库没有自动发布流程；需要按上述流程在 [GitHub Releases](https://github.com/LuckyWDGS/YingShiCang/releases) 发布，也可以用 GitHub CLI：`gh release create v3.7.1 --verify-tag --title "影视 3.7.1" --notes-file Release/3.7.1/RELEASE_NOTES.md --latest` 后面加两个 APK 和 `release-manifest.json`。此聚合生成器面向 TV `leanback`，不能用作手机版更新清单。
 
 应用内更新从 1.0.7 起提供（更早的版本需手动安装一次新版）。设备按支持的 ABI 顺序选择附件；发现更高 `versionCode` 才提示更新。用户确认后显示下载进度，核验 APK 的版本、包名、大小、SHA-256、系统要求及当前签名，再由 Android 系统确认安装。Android 8 及以上首次更新可能需要允许此应用安装未知来源，返回应用后继续。
 

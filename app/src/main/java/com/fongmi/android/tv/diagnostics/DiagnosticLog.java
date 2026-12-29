@@ -2,6 +2,10 @@ package com.fongmi.android.tv.diagnostics;
 
 import android.content.Context;
 import android.os.Process;
+import com.github.catvod.rust.RustCore;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
 import java.io.File;
 import java.io.IOException;
 import java.time.Instant;
@@ -79,6 +83,34 @@ public final class DiagnosticLog {
     }
     /** Exception, top frames and a short cause chain, bounded so a crash cannot flood the log. */
     static String crashSummary(Throwable error) {
+        if (RustCore.available()) {
+            String summary = RustCore.crashSummary(crashPayload(error));
+            if (summary != null) return summary;
+        }
+        return crashSummaryFallback(error);
+    }
+    /** Bounds the bridge payload; Rust applies the cause/frame budget. */
+    private static String crashPayload(Throwable error) {
+        JsonArray causes = new JsonArray();
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 8; depth++, current = current.getCause()) {
+            JsonObject cause = new JsonObject();
+            cause.addProperty("type", current.getClass().getName());
+            String message = current.getMessage();
+            if (message == null) cause.add("message", JsonNull.INSTANCE);
+            else cause.addProperty("message", message.substring(0, Math.min(message.length(), 8192)));
+            JsonArray frames = new JsonArray();
+            StackTraceElement[] stack = current.getStackTrace();
+            for (int i = 0; i < Math.min(stack.length, 64); i++) frames.add(stack[i].toString());
+            cause.add("frames", frames);
+            causes.add(cause);
+            if (current.getCause() == current) break;
+        }
+        JsonObject payload = new JsonObject();
+        payload.add("causes", causes);
+        return payload.toString();
+    }
+    private static String crashSummaryFallback(Throwable error) {
         StringBuilder text = new StringBuilder();
         Throwable current = error;
         for (int depth = 0; current != null && depth < 3; depth++, current = current.getCause()) {

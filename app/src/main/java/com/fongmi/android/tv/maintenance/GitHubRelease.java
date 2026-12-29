@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.maintenance;
 
+import com.github.catvod.rust.RustCore;
+import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -103,6 +105,25 @@ public final class GitHubRelease {
     }
 
     public UpdateManifest select(String manifestJson, String appId, String flavor, int sdk, String[] supportedAbis) throws IOException {
+        RustCore.Selection rust = rustSelect(manifestJson, appId, flavor, sdk, supportedAbis);
+        if (rust != null) {
+            if (!rust.ok) throw new IOException(rust.error == null || rust.error.isEmpty() ? "版本清单格式错误" : rust.error);
+            RustCore.Update data = rust.data;
+            if (data == null) throw new IOException("版本清单格式错误");
+            UpdateManifest update = new UpdateManifest();
+            update.schemaVersion = data.schemaVersion;
+            update.packageName = data.packageName;
+            update.flavor = data.flavor;
+            update.versionCode = data.versionCode;
+            update.versionName = data.versionName;
+            update.minSdk = data.minSdk;
+            update.size = data.size;
+            update.url = data.url;
+            update.sha256 = data.sha256;
+            update.abis = data.abis;
+            update.notes = data.notes;
+            return update;
+        }
         try {
             byte[] bytes = boundedBytes(manifestJson, MAX_MANIFEST_BYTES, "版本清单");
             if (bytes.length != manifest.size || manifest.sha256 != null && !manifest.sha256.equalsIgnoreCase(sha256(bytes)))
@@ -161,6 +182,34 @@ public final class GitHubRelease {
         } catch (RuntimeException error) {
             throw new IOException("版本清单格式错误", error);
         }
+    }
+
+    private RustCore.Selection rustSelect(String manifestJson, String appId, String flavor, int sdk, String[] supportedAbis) {
+        JsonObject request = new JsonObject();
+        request.addProperty("tag", tag);
+        request.addProperty("versionName", versionName);
+        request.addProperty("notes", notes);
+        request.addProperty("webRoot", WEB_ROOT);
+        JsonObject manifestAsset = new JsonObject();
+        manifestAsset.addProperty("size", manifest.size);
+        if (manifest.sha256 != null) manifestAsset.addProperty("sha256", manifest.sha256);
+        request.add("manifest", manifestAsset);
+        JsonArray list = new JsonArray();
+        for (Map.Entry<String, Asset> entry : assets.entrySet()) {
+            JsonObject item = new JsonObject();
+            item.addProperty("name", entry.getKey());
+            item.addProperty("url", entry.getValue().url);
+            item.addProperty("size", entry.getValue().size);
+            if (entry.getValue().sha256 != null) item.addProperty("sha256", entry.getValue().sha256);
+            list.add(item);
+        }
+        request.add("assets", list);
+        request.addProperty("manifestJson", manifestJson);
+        if (appId != null) request.addProperty("appId", appId);
+        if (flavor != null) request.addProperty("flavor", flavor);
+        request.addProperty("sdk", sdk);
+        if (supportedAbis != null) request.add("abis", new Gson().toJsonTree(supportedAbis));
+        return RustCore.selectUpdate(request.toString());
     }
 
     private static JsonObject object(String json, int limit, String label) throws IOException {

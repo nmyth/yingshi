@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.diagnostics;
 
+import com.github.catvod.rust.RustCore;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,6 +26,12 @@ final class NativeCrashSummary {
     static String summarize(InputStream stream) throws IOException {
         if (stream == null) return "";
         byte[] data = read(stream);
+        String rust = RustCore.crashTombstone(data);
+        if (rust != null) return rust;
+        return summarizeFallback(data);
+    }
+
+    private static String summarizeFallback(byte[] data) throws IOException {
         Reader tombstone = new Reader(data, 0, data.length);
         long tid = -1;
         String signal = "", code = "", abort = "";

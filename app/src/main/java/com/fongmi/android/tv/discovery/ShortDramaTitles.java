@@ -11,6 +11,12 @@ import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.utils.BackgroundThreads;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Prefers;
+import com.github.catvod.rust.RustCore;
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 
 import java.util.ArrayList;
@@ -31,6 +37,7 @@ import java.util.concurrent.Executors;
  */
 public final class ShortDramaTitles {
 
+    private static final Gson GSON = new Gson();
     private static final String PREF = "short_drama_titles";
     private static final int PAGES = 5, MAX_TITLES = 600;
     private static final long REFRESH_MS = 6 * 60 * 60 * 1000L, RETRY_MS = 8_000;
@@ -88,6 +95,14 @@ public final class ShortDramaTitles {
     /** Titles matching the typed text: titles starting with it first, then titles containing it. */
     public static List<String> match(String query, int limit) {
         List<Entry> entries = index;
+        String rust = RustCore.shortDramaMatch(entriesJson(entries), query, limit);
+        if (rust != null) {
+            try {
+                String[] titles = GSON.fromJson(rust, String[].class);
+                return titles == null ? List.of() : List.of(titles);
+            } catch (RuntimeException ignored) {
+            }
+        }
         String q = query.trim().toLowerCase(Locale.ROOT).replace(" ", "");
         if (entries == null || q.isEmpty()) return List.of();
         boolean latin = q.chars().allMatch(c -> c < 128);
@@ -159,6 +174,14 @@ public final class ShortDramaTitles {
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         if (title == null || q.isEmpty() || latin() == null) return null;
         Entry entry = build(List.of(title)).get(0);
+        String rust = RustCore.shortDramaSearchTerm(title, q, GSON.toJson(entry.initials()), entry.pinyin());
+        if (rust != null) {
+            try {
+                JsonElement term = JsonParser.parseString(rust).getAsJsonObject().get("term");
+                return term == null || term.isJsonNull() ? null : term.getAsString();
+            } catch (RuntimeException ignored) {
+            }
+        }
         if (TitleInitials.indexOf(entry.initials, q) == 0) return TitleInitials.prefix(title, q.length());
         return entry.pinyin.startsWith(q) ? title : null;
     }
@@ -171,7 +194,24 @@ public final class ShortDramaTitles {
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         if (title == null || q.isEmpty() || latin() == null) return false;
         Entry entry = build(List.of(title)).get(0);
+        int rust = RustCore.shortDramaContains(title, q, GSON.toJson(entry.initials()), entry.pinyin());
+        if (rust >= 0) return rust == 1;
         return TitleInitials.indexOf(entry.initials, q) >= 0 || entry.pinyin.contains(q) || wordInitials(title).contains(q);
+    }
+
+    private static String entriesJson(List<Entry> entries) {
+        if (entries == null) return "[]";
+        JsonArray array = new JsonArray();
+        for (Entry entry : entries) {
+            JsonObject value = new JsonObject();
+            value.addProperty("title", entry.title());
+            JsonArray initials = new JsonArray();
+            for (String initial : entry.initials()) initials.add(initial);
+            value.add("initials", initials);
+            value.addProperty("pinyin", entry.pinyin());
+            array.add(value);
+        }
+        return GSON.toJson(array);
     }
 
     private static String wordInitials(String title) {

@@ -27,7 +27,7 @@ def main():
     abi = re.search(r"native-code: (.+)", text)
     if not info or not sdk or not abi:
         p.error("Cannot read APK metadata")
-    if info[1] != "com.yingshicang.player":
+    if info[1] != "com.yingshi.player":
         p.error("Unexpected application package")
     # ``hashlib.file_digest`` was added in Python 3.11, while the build
     # instructions support Python 3.10.  Keep the manifest generator usable

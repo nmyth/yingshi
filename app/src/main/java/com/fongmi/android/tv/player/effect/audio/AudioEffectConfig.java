@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.player.effect.audio;
 
 import com.fongmi.android.tv.setting.AudioSetting;
+import com.github.catvod.rust.RustCore;
 
 import java.util.Arrays;
 
@@ -25,15 +26,17 @@ public final class AudioEffectConfig {
         this.levels = Arrays.copyOf(levels, levels.length);
         this.stability = Math.clamp(stability, AudioSetting.MIN_STABILITY, AudioSetting.MAX_STABILITY);
         this.boost = Math.clamp(boost, AudioSetting.MIN_BOOST, AudioSetting.MAX_BOOST);
-        this.preamp = getEffectivePreamp(this.levels, preamp);
         this.centerGain = Math.clamp(centerGain, AudioSetting.MIN_CENTER_GAIN, AudioSetting.MAX_CENTER_GAIN);
         this.channelMode = AudioChannelMode.clamp(channelMode);
-        this.balance = getEffectiveBalance(balance, this.channelMode);
+        int[] rust = RustCore.audioEffectDerived(balance, this.channelMode, preamp, this.levels);
+        boolean derived = rust != null && rust.length == 3;
+        this.preamp = derived ? rust[1] : getEffectivePreamp(this.levels, preamp);
+        this.balance = derived ? rust[0] : getEffectiveBalance(balance, this.channelMode);
         this.boostGain = getGain(this.boost);
         this.preampGain = getGain(this.preamp);
         this.centerGainFactor = getGain(this.centerGain);
         this.loudness = loudness;
-        this.positiveBandGain = hasPositiveBandGain(this.levels);
+        this.positiveBandGain = derived ? rust[2] == 1 : hasPositiveBandGain(this.levels);
     }
 
     public static AudioEffectConfig disabled() {

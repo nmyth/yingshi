@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.utils;
 
+import com.github.catvod.rust.RustCore;
+
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -15,12 +17,16 @@ public final class PosterLabel {
 
     /** AI catalog cards only show source-declared totals, never progress or ratings. */
     public static String totalEpisodes(String remarks) {
+        String rust = RustCore.posterTotalEpisodes(remarks);
+        if (rust != null) return rust;
         Matcher total = TOTAL.matcher(remarks == null ? "" : remarks.trim());
         return total.find() ? "共" + (total.group(1) != null ? total.group(1) : total.group(2)) + "集" : "";
     }
 
     /** Search cards describe episodes; ratings never substitute for missing episode data. */
     public static String episodes(String remarks) {
+        String rust = RustCore.posterEpisodes(remarks);
+        if (rust != null) return rust;
         String note = remarks == null ? "" : remarks.trim();
         Matcher total = TOTAL.matcher(note);
         if (total.find()) return "共" + (total.group(1) != null ? total.group(1) : total.group(2)) + "集";
@@ -38,6 +44,8 @@ public final class PosterLabel {
      * ([1.51GB]S01E01.mkv) name the episode as S01E01 or EP01; otherwise drop the size tag and the extension.
      */
     public static String history(String remarks) {
+        String rust = RustCore.posterHistory(remarks);
+        if (rust != null) return rust;
         String episode = episodes(remarks);
         if (!episode.isEmpty()) return episode;
         String note = remarks == null ? "" : remarks.trim();
@@ -52,6 +60,8 @@ public final class PosterLabel {
 
     /** Where playback stopped, as 20:19 or 1:02:03; "" before the first minute is watched or after the end. */
     public static String watched(long position, long duration) {
+        String rust = RustCore.posterWatched(position, duration);
+        if (rust != null) return rust;
         if (position < 60_000 || (duration > 0 && position >= duration - 10_000)) return "";
         long seconds = position / 1000, hours = seconds / 3600, minutes = seconds / 60 % 60;
         return hours > 0 ? String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds % 60)
@@ -59,6 +69,8 @@ public final class PosterLabel {
     }
 
     public static String rating(String remarks, String score) {
+        String rust = RustCore.posterRating(remarks, score);
+        if (rust != null) return rust;
         String value = rating(score);
         if (!value.isEmpty()) return value;
         String note = remarks == null ? "" : remarks.trim();
@@ -66,10 +78,14 @@ public final class PosterLabel {
     }
 
     public static String source(String name, String key) {
+        String rust = RustCore.posterSource(name, key);
+        if (rust != null) return rust;
         return name != null && !name.trim().isEmpty() ? name.trim() : key == null ? "" : key.trim();
     }
 
     public static String text(String remarks, String score) {
+        String rust = RustCore.posterText(remarks, score);
+        if (rust != null) return rust;
         String note = remarks == null ? "" : remarks.trim();
         Matcher total = TOTAL.matcher(note);
         if (total.find()) return "共" + (total.group(1) != null ? total.group(1) : total.group(2)) + "集";

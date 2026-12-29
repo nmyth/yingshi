@@ -16,6 +16,7 @@ import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.db.AppDatabase;
 import com.fongmi.android.tv.impl.Diffable;
 import com.fongmi.android.tv.utils.Task;
+import com.github.catvod.rust.RustCore;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
 
@@ -232,6 +233,8 @@ public class History implements Diffable<History> {
      * were set on (this record is already one source). Rows without a line (older backups) apply as before.
      */
     public boolean isSkipLine() {
+        int rust = RustCore.historyIsSkipLine(skipFlag, getVodFlag());
+        if (rust >= 0) return rust == 1;
         return skipFlag == null || skipFlag.isEmpty() || skipFlag.equals(getVodFlag());
     }
 
@@ -329,6 +332,8 @@ public class History implements Diffable<History> {
     }
 
     private boolean shouldMerge(History item, boolean force) {
+        int rust = RustCore.historyShouldMerge(getKey(), getDuration(), item.getKey(), item.getDuration(), force);
+        if (rust >= 0) return rust == 1;
         if (!force && getKey().equals(item.getKey())) return false;
         if (getDuration() <= 0 || item.getDuration() <= 0) return false;
         return Math.abs(getDuration() - item.getDuration()) <= TimeUnit.MINUTES.toMillis(10);
@@ -336,19 +341,29 @@ public class History implements Diffable<History> {
 
     /** Skip times carry over only within one source and line; another source cuts its files differently. */
     private void copyTo(History item) {
-        if (getSkipFlag() == null || getSkipFlag().isEmpty() || !getSiteKey().equals(item.getSiteKey())) return;
-        if (getOpening() == C.TIME_UNSET && getEnding() == C.TIME_UNSET) return;
+        if (getSkipFlag() == null || getSkipFlag().isEmpty()) return;
+        int rust = RustCore.historyCarrySkip(getSkipFlag(), getSiteKey(), item.getSiteKey(), getOpening(), getEnding());
+        if (rust == 0) return;
+        if (rust < 0) {
+            if (!getSiteKey().equals(item.getSiteKey())) return;
+            if (getOpening() == C.TIME_UNSET && getEnding() == C.TIME_UNSET) return;
+        }
         item.setOpening(getOpening());
         item.setEnding(getEnding());
         item.setSkipFlag(getSkipFlag());
     }
 
     public boolean canSave() {
+        int rust = RustCore.historyCanSave(getPosition(), getDuration());
+        if (rust >= 0) return rust == 1;
         return getPosition() >= 0 && getDuration() > 0;
     }
 
     public boolean canScheduleSave() {
-        return System.currentTimeMillis() - saveTime > TimeUnit.SECONDS.toMillis(5);
+        long now = System.currentTimeMillis();
+        int rust = RustCore.historyCanScheduleSave(now, saveTime);
+        if (rust >= 0) return rust == 1;
+        return now - saveTime > TimeUnit.SECONDS.toMillis(5);
     }
 
     public History copy() {

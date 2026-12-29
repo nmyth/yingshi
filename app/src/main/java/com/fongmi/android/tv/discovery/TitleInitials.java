@@ -1,5 +1,9 @@
 package com.fongmi.android.tv.discovery;
 
+import com.github.catvod.rust.RustCore;
+import com.google.gson.Gson;
+
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -9,6 +13,8 @@ import java.util.function.Function;
  * and titles use the other one often enough (重生, 长生, 还珠) that typing it found nothing.
  */
 final class TitleInitials {
+
+    private static final Gson GSON = new Gson();
 
     // Initials of the other readings of characters common in drama titles.
     private static final Map<Character, String> OTHER = Map.ofEntries(
@@ -32,6 +38,13 @@ final class TitleInitials {
      * reading (empty when unknown). Other characters are skipped.
      */
     static String[] slots(String title, Function<String, String> reading) {
+        String rust = RustCore.titleSlots(title, readings(title, reading));
+        if (rust != null) {
+            try {
+                return GSON.fromJson(rust, String[].class);
+            } catch (Throwable ignored) {
+            }
+        }
         String[] slots = new String[title.length()];
         int count = 0;
         for (int i = 0; i < title.length(); ) {
@@ -49,8 +62,23 @@ final class TitleInitials {
         return java.util.Arrays.copyOf(slots, count);
     }
 
+    /** The main reading of every distinct Han character in the title. */
+    private static String readings(String title, Function<String, String> reading) {
+        Map<String, String> values = new LinkedHashMap<>();
+        for (int i = 0; i < title.length(); ) {
+            int c = title.codePointAt(i);
+            i += Character.charCount(c);
+            if (Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN) {
+                values.computeIfAbsent(new String(Character.toChars(c)), reading);
+            }
+        }
+        return GSON.toJson(values);
+    }
+
     /** The title up to and including the character of its count-th slot (the characters slots() counts). */
     static String prefix(String title, int count) {
+        String rust = RustCore.titlePrefix(title, count);
+        if (rust != null) return rust;
         int seen = 0;
         for (int i = 0; i < title.length(); ) {
             int c = title.codePointAt(i);
@@ -63,6 +91,8 @@ final class TitleInitials {
 
     /** First slot where query's letters each fall in consecutive slots, or -1. */
     static int indexOf(String[] slots, String query) {
+        int rust = RustCore.titleIndex(GSON.toJson(slots), query);
+        if (rust >= -1) return rust;
         for (int start = 0; start + query.length() <= slots.length; start++) {
             int j = 0;
             while (j < query.length() && slots[start + j].indexOf(query.charAt(j)) >= 0) j++;

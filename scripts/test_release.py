@@ -94,7 +94,7 @@ class PackageTests(unittest.TestCase):
 
     def test_release_files_must_still_match_the_manifest(self):
         names = release.release_names("3.6.12")
-        self.assertEqual(names["arm64-v8a"], "YingShiCang-3.6.12-tv-arm64-v8a.apk")
+        self.assertEqual(names["arm64-v8a"], "yingshi-3.6.12-tv-arm64-v8a.apk")
         self.assertEqual(release.manifest_problems(self.directory, "3.6.12"), [f"没有 {self.directory / 'release-manifest.json'}：先运行 build"])
         packages = []
         for name in names.values():

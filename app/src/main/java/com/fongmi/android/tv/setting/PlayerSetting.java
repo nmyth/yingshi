@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.setting;
 
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Prefers;
 
 public class PlayerSetting {
@@ -30,11 +31,11 @@ public class PlayerSetting {
         // matrix it reached the first frame faster, used less memory, and
         // completed without decoder/output errors.  A saved preference remains
         // authoritative, so users can still select MPV for compatibility.
-        return Math.clamp(Prefers.getInt("player_engine", ENGINE_EXO), ENGINE_EXO, ENGINE_MPV);
+        return clampEngine(Prefers.getInt("player_engine", ENGINE_EXO));
     }
 
     public static void putEngine(int engine) {
-        Prefers.put("player_engine", Math.clamp(engine, ENGINE_EXO, ENGINE_MPV));
+        Prefers.put("player_engine", clampEngine(engine));
         if (isExo() && DecodeSetting.isTunnel()) putRender(RENDER_SURFACE);
     }
 
@@ -80,36 +81,36 @@ public class PlayerSetting {
     }
 
     public static int getRender() {
-        return Math.clamp(Prefers.getInt("render", RENDER_SURFACE), RENDER_SURFACE, RENDER_TEXTURE);
+        return clampRender(Prefers.getInt("render", RENDER_SURFACE));
     }
 
     public static void putRender(int render) {
-        Prefers.put("render", Math.clamp(render, RENDER_SURFACE, RENDER_TEXTURE));
+        Prefers.put("render", clampRender(render));
         if (isExo() && DecodeSetting.isTunnel() && getRender() == RENDER_TEXTURE) DecodeSetting.putTunnel(false);
     }
 
     public static int getSize() {
-        return Math.clamp(Prefers.getInt("size", 2), MIN_SIZE, MAX_SIZE);
+        return clampSize(Prefers.getInt("size", 2));
     }
 
     public static void putSize(int size) {
-        Prefers.put("size", Math.clamp(size, MIN_SIZE, MAX_SIZE));
+        Prefers.put("size", clampSize(size));
     }
 
     public static int getScale() {
-        return Math.clamp(Prefers.getInt("scale"), MIN_SCALE, MAX_SCALE);
+        return clampScale(Prefers.getInt("scale"));
     }
 
     public static void putScale(int scale) {
-        Prefers.put("scale", Math.clamp(scale, MIN_SCALE, MAX_SCALE));
+        Prefers.put("scale", clampScale(scale));
     }
 
     public static int getBackground() {
-        return Math.clamp(Prefers.getInt("background", 2), MIN_BACKGROUND, MAX_BACKGROUND);
+        return clampBackground(Prefers.getInt("background", 2));
     }
 
     public static void putBackground(int background) {
-        Prefers.put("background", Math.clamp(background, MIN_BACKGROUND, MAX_BACKGROUND));
+        Prefers.put("background", clampBackground(background));
     }
 
     public static boolean isBackgroundOff() {
@@ -125,10 +126,40 @@ public class PlayerSetting {
     }
 
     public static int getBuffer() {
-        return Math.clamp(Prefers.getInt("buffer"), MIN_BUFFER, MAX_BUFFER);
+        return clampBuffer(Prefers.getInt("buffer"));
     }
 
     public static void putBuffer(int buffer) {
-        Prefers.put("buffer", Math.clamp(buffer, MIN_BUFFER, MAX_BUFFER));
+        Prefers.put("buffer", clampBuffer(buffer));
+    }
+
+    private static int clampEngine(int value) {
+        int rust = RustCore.playerEngine(value);
+        return rust == Integer.MIN_VALUE ? Math.clamp(value, ENGINE_EXO, ENGINE_MPV) : rust;
+    }
+
+    private static int clampRender(int value) {
+        int rust = RustCore.playerRender(value);
+        return rust == Integer.MIN_VALUE ? Math.clamp(value, RENDER_SURFACE, RENDER_TEXTURE) : rust;
+    }
+
+    private static int clampSize(int value) {
+        int rust = RustCore.playerSize(value);
+        return rust == Integer.MIN_VALUE ? Math.clamp(value, MIN_SIZE, MAX_SIZE) : rust;
+    }
+
+    private static int clampScale(int value) {
+        int rust = RustCore.playerScale(value);
+        return rust == Integer.MIN_VALUE ? Math.clamp(value, MIN_SCALE, MAX_SCALE) : rust;
+    }
+
+    private static int clampBackground(int value) {
+        int rust = RustCore.playerBackground(value);
+        return rust == Integer.MIN_VALUE ? Math.clamp(value, MIN_BACKGROUND, MAX_BACKGROUND) : rust;
+    }
+
+    private static int clampBuffer(int value) {
+        int rust = RustCore.playerBuffer(value);
+        return rust == Integer.MIN_VALUE ? Math.clamp(value, MIN_BUFFER, MAX_BUFFER) : rust;
     }
 }

@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.diagnostics;
 
+import com.github.catvod.rust.RustCore;
+
 import java.io.File;
 import java.io.RandomAccessFile;
 import java.nio.MappedByteBuffer;
@@ -164,7 +166,7 @@ public final class CrashTrail {
         String[] parts = encoded.split(" ");
         long at = Long.parseLong(parts[0].substring(3));
         if (exitTime < 0) exitTime = at;
-        StringBuilder text = new StringBuilder("idle=").append(Math.max(0, exitTime - at)).append("ms ")
+        StringBuilder text = new StringBuilder("idle=").append(age(exitTime, at)).append("ms ")
                 .append(parts[1]).append(' ').append(parts[2]);
         String memory = "", list = "";
         for (int i = 3; i < parts.length; i++) {
@@ -181,7 +183,7 @@ public final class CrashTrail {
         int slash = value.indexOf('/'), split = value.lastIndexOf('@');
         if (slash <= 0 || split <= slash) return "";
         try {
-            long age = Math.max(0, exitTime - Long.parseLong(value.substring(split + 1)));
+            long age = age(exitTime, Long.parseLong(value.substring(split + 1)));
             return " trim=" + value.substring(0, slash) + ":" + age + "ms avail=" + value.substring(slash + 1, split) + "MB";
         } catch (NumberFormatException e) {
             return "";
@@ -194,7 +196,7 @@ public final class CrashTrail {
             int split = call.lastIndexOf('@');
             if (split <= 0) continue;
             try {
-                long age = Math.max(0, exitTime - Long.parseLong(call.substring(split + 1)));
+                long age = age(exitTime, Long.parseLong(call.substring(split + 1)));
                 // The package key is for the next launch, not for the log line.
                 int mark = call.indexOf(PACK);
                 calls.add(call.substring(0, mark > 0 && mark < split ? mark : split) + ":" + age + "ms");
@@ -202,6 +204,11 @@ public final class CrashTrail {
             }
         }
         return String.join(",", calls);
+    }
+
+    private static long age(long exitTime, long at) {
+        long rust = RustCore.crashTrailAge(exitTime, at);
+        return rust != Long.MIN_VALUE ? rust : Math.max(0, exitTime - at);
     }
 
     /** The trail itself, apart from where it is kept. */
@@ -219,8 +226,11 @@ public final class CrashTrail {
 
         synchronized long beginCreating(String api, String pack, long now) {
             long token = ++next;
-            String key = KEY.matcher(pack == null ? "" : pack).replaceAll("");
-            if (key.length() > 12) key = key.substring(0, 12);
+            String key = RustCore.crashTrailPack(pack);
+            if (key == null) {
+                key = KEY.matcher(pack == null ? "" : pack).replaceAll("");
+                if (key.length() > 12) key = key.substring(0, 12);
+            }
             calls.put(token, name(api + CREATING) + (key.isEmpty() ? "" : PACK + key) + "@" + now);
             return token;
         }
@@ -246,11 +256,15 @@ public final class CrashTrail {
                     .append(" mem=").append(memory);
             if (calls.isEmpty()) return text.toString();
             List<String> newest = new ArrayList<>(calls.values());
-            if (newest.size() > MAX_CALLS) newest = newest.subList(newest.size() - MAX_CALLS, newest.size());
+            int start = RustCore.crashTrailNewestStart(newest.size());
+            if (start < 0) start = Math.max(0, newest.size() - MAX_CALLS);
+            if (start > 0) newest = newest.subList(Math.min(start, newest.size()), newest.size());
             return text.append(' ').append(String.join(",", newest)).toString();
         }
 
         private static String name(String value) {
+            String rust = RustCore.crashTrailName(value);
+            if (rust != null) return rust;
             String name = NAME.matcher(value == null ? "" : value).replaceAll("");
             return name.length() > 40 ? name.substring(0, 40) : name;
         }

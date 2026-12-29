@@ -7,6 +7,8 @@ import androidx.media3.common.VideoFrameProcessingException;
 import androidx.media3.effect.GlEffect;
 import androidx.media3.effect.GlShaderProgram;
 
+import com.github.catvod.rust.RustCore;
+
 final class ColorToneAdjustEffect implements GlEffect {
 
     private static final float LUMA_R = 0.2126f;
@@ -20,6 +22,10 @@ final class ColorToneAdjustEffect implements GlEffect {
     }
 
     private static float[] createColorMatrix(VideoEffectProfile profile) {
+        float[] rust = RustCore.videoColorMatrix(
+                profile.saturation, profile.contrast,
+                profile.brightness, profile.temperature);
+        if (rust != null && rust.length == 16) return rust;
         float saturation = profile.saturation;
         float contrast = profile.contrast;
         float brightness = profile.brightness;

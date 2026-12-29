@@ -5,6 +5,7 @@ import android.view.View;
 import android.widget.TextView;
 
 import com.fongmi.android.tv.App;
+import com.github.catvod.rust.RustCore;
 
 import java.text.DecimalFormat;
 
@@ -43,10 +44,11 @@ public class Traffic {
         public String read() {
             long nowTimeStamp = System.currentTimeMillis();
             long nowTotalRxBytes = TrafficStats.getUidRxBytes(UID) / 1024;
-            long speed = lastTimeStamp == 0 ? 0 : (nowTotalRxBytes - lastTotalRxBytes) * 1000 / Math.max(nowTimeStamp - lastTimeStamp, 1);
+            long speed = RustCore.trafficKibPerSecond(nowTotalRxBytes, lastTotalRxBytes, nowTimeStamp, lastTimeStamp);
+            if (speed < 0) speed = lastTimeStamp == 0 ? 0 : Math.max((nowTotalRxBytes - lastTotalRxBytes) * 1000 / Math.max(nowTimeStamp - lastTimeStamp, 1), 0);
             lastTimeStamp = nowTimeStamp;
             lastTotalRxBytes = nowTotalRxBytes;
-            return format(Math.max(speed, 0));
+            return format(speed);
         }
 
         public void reset() {

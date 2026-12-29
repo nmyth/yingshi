@@ -8,6 +8,7 @@ import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.History;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.playback.PlaybackResult;
+import com.github.catvod.rust.RustCore;
 
 final class VodPreloader {
 
@@ -95,6 +96,7 @@ final class VodPreloader {
         History history = state.getHistory();
         long opening = history == null ? C.TIME_UNSET : history.getLineOpening();
         long position = result.hasPosition() ? result.getPosition() : C.TIME_UNSET;
-        return Math.max(0, Math.max(opening, position));
+        long start = RustCore.vodPreloadStart(opening, position);
+        return start >= 0 ? start : Math.max(0, Math.max(opening, position));
     }
 }

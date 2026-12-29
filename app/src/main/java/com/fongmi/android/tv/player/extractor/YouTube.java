@@ -12,6 +12,7 @@ import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.impl.NewPipeImpl;
 import com.fongmi.android.tv.utils.UrlUtil;
+import com.github.catvod.rust.RustCore;
 
 import org.schabi.newpipe.extractor.ListExtractor;
 import org.schabi.newpipe.extractor.MediaFormat;
@@ -63,6 +64,8 @@ public class YouTube implements Source.Extractor {
     @Override
     public boolean match(Uri uri) {
         String host = UrlUtil.host(uri);
+        int rust = RustCore.extractorYoutube(host);
+        if (rust >= 0) return rust == 1;
         return host.contains("youtube.com") || host.contains("youtu.be");
     }
 

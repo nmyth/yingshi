@@ -4,6 +4,7 @@ import com.fongmi.android.tv.player.effect.audio.AudioChannelMode;
 import com.fongmi.android.tv.player.effect.audio.AudioEffectBands;
 import com.fongmi.android.tv.player.effect.audio.AudioEffectPreset;
 import com.fongmi.android.tv.player.effect.audio.AudioPresetLevels;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Prefers;
 
 public class AudioSetting {
@@ -81,35 +82,35 @@ public class AudioSetting {
     }
 
     public static int getStability() {
-        return Math.clamp(Prefers.getInt("audio_stability"), MIN_STABILITY, MAX_STABILITY);
+        return clampStability(Prefers.getInt("audio_stability"));
     }
 
     public static void putStability(int stability) {
-        Prefers.put("audio_stability", Math.clamp(stability, MIN_STABILITY, MAX_STABILITY));
+        Prefers.put("audio_stability", clampStability(stability));
     }
 
     public static int getDialogue() {
-        return Math.clamp(Prefers.getInt("audio_dialogue"), MIN_DIALOGUE, MAX_DIALOGUE);
+        return clampDialogue(Prefers.getInt("audio_dialogue"));
     }
 
     public static void putDialogue(int dialogue) {
-        Prefers.put("audio_dialogue", Math.clamp(dialogue, MIN_DIALOGUE, MAX_DIALOGUE));
+        Prefers.put("audio_dialogue", clampDialogue(dialogue));
     }
 
     public static int getBoost() {
-        return Math.clamp(Prefers.getInt("audio_boost"), MIN_BOOST, MAX_BOOST);
+        return clampBoost(Prefers.getInt("audio_boost"));
     }
 
     public static void putBoost(int boost) {
-        Prefers.put("audio_boost", Math.clamp(boost, MIN_BOOST, MAX_BOOST));
+        Prefers.put("audio_boost", clampBoost(boost));
     }
 
     public static int getPreamp() {
-        return Math.clamp(Prefers.getInt("audio_preamp"), MIN_PREAMP, MAX_PREAMP);
+        return clampPreamp(Prefers.getInt("audio_preamp"));
     }
 
     public static void putPreamp(int preamp) {
-        Prefers.put("audio_preamp", Math.clamp(preamp, MIN_PREAMP, MAX_PREAMP));
+        Prefers.put("audio_preamp", clampPreamp(preamp));
     }
 
     public static boolean isLoudnessEnabled() {
@@ -121,19 +122,19 @@ public class AudioSetting {
     }
 
     public static int getCenterGain() {
-        return Math.clamp(Prefers.getInt("audio_center_gain"), MIN_CENTER_GAIN, MAX_CENTER_GAIN);
+        return clampCenterGain(Prefers.getInt("audio_center_gain"));
     }
 
     public static void putCenterGain(int gain) {
-        Prefers.put("audio_center_gain", Math.clamp(gain, MIN_CENTER_GAIN, MAX_CENTER_GAIN));
+        Prefers.put("audio_center_gain", clampCenterGain(gain));
     }
 
     public static int getBalance() {
-        return Math.clamp(Prefers.getInt("audio_balance"), MIN_BALANCE, MAX_BALANCE);
+        return clampBalance(Prefers.getInt("audio_balance"));
     }
 
     public static void putBalance(int balance) {
-        Prefers.put("audio_balance", Math.clamp(balance, MIN_BALANCE, MAX_BALANCE));
+        Prefers.put("audio_balance", clampBalance(balance));
     }
 
     public static int getChannelMode() {
@@ -161,6 +162,36 @@ public class AudioSetting {
         putCenterGain(0);
         putBalance(0);
         putChannelMode(AudioChannelMode.AUTO);
+    }
+
+    private static int clampStability(int value) {
+        int rust = RustCore.audioStability(value);
+        return rust == Integer.MIN_VALUE ? Math.clamp(value, MIN_STABILITY, MAX_STABILITY) : rust;
+    }
+
+    private static int clampDialogue(int value) {
+        int rust = RustCore.audioDialogue(value);
+        return rust == Integer.MIN_VALUE ? Math.clamp(value, MIN_DIALOGUE, MAX_DIALOGUE) : rust;
+    }
+
+    private static int clampBoost(int value) {
+        int rust = RustCore.audioBoost(value);
+        return rust == Integer.MIN_VALUE ? Math.clamp(value, MIN_BOOST, MAX_BOOST) : rust;
+    }
+
+    private static int clampPreamp(int value) {
+        int rust = RustCore.audioPreamp(value);
+        return rust == Integer.MIN_VALUE ? Math.clamp(value, MIN_PREAMP, MAX_PREAMP) : rust;
+    }
+
+    private static int clampCenterGain(int value) {
+        int rust = RustCore.audioCenterGain(value);
+        return rust == Integer.MIN_VALUE ? Math.clamp(value, MIN_CENTER_GAIN, MAX_CENTER_GAIN) : rust;
+    }
+
+    private static int clampBalance(int value) {
+        int rust = RustCore.audioBalance(value);
+        return rust == Integer.MIN_VALUE ? Math.clamp(value, MIN_BALANCE, MAX_BALANCE) : rust;
     }
 
     private static String getCustomLevelsKey(AudioEffectBands bands) {

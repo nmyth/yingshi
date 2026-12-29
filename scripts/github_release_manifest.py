@@ -17,7 +17,7 @@ import tempfile
 import zipfile
 
 
-APPLICATION_ID = "com.yingshicang.player"
+APPLICATION_ID = "com.yingshi.player"
 REPOSITORY = "https://github.com/LuckyWDGS/YingShiCang"
 RELEASE_CERTIFICATE = "38f4139f496189ab3ff953334a7952c3cc30e48aa5c47f65b6b5904db0d2d81a"
 MAX_APK_BYTES = 300_000_000

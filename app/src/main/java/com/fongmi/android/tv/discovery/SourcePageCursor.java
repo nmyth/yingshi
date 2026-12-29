@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.discovery;
 
+import com.github.catvod.rust.RustCore;
+
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
@@ -15,6 +17,18 @@ public final class SourcePageCursor {
         if (exhausted) return;
         boolean added = false;
         for (String id : rawIds) if (id != null && !id.isEmpty() && identities.add(id)) added = true;
+        String rust = RustCore.sourcePageStep(next, exhausted, rawIds.isEmpty(), added, pageCount);
+        if (rust != null) {
+            int comma = rust.indexOf(',');
+            if (comma > 0) {
+                try {
+                    next = Integer.parseInt(rust.substring(0, comma));
+                    exhausted = Integer.parseInt(rust.substring(comma + 1)) == 1;
+                    return;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
         exhausted = rawIds.isEmpty() || !added || pageCount > 0 && next >= pageCount || next >= 500;
         next++;
     }

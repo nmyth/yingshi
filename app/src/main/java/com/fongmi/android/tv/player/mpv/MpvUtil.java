@@ -15,6 +15,7 @@ import com.fongmi.android.tv.setting.DecodeSetting;
 import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.setting.PreloadSetting;
 import com.fongmi.android.tv.setting.SubtitleSetting;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Path;
 
 import java.io.File;
@@ -84,7 +85,10 @@ public final class MpvUtil {
 
     private static double getSubtitlePosition() {
         float position = SubtitleSetting.getPosition();
-        if (!SubtitleSetting.isPositionSet()) return DEFAULT_SUB_POS;
+        boolean isSet = SubtitleSetting.isPositionSet();
+        double rust = RustCore.subtitleMpvPosition(position, isSet);
+        if (rust >= 0) return rust;
+        if (!isSet) return DEFAULT_SUB_POS;
         return Util.constrainValue(DEFAULT_SUB_POS - position, MIN_SUB_POS, MAX_SUB_POS);
     }
 

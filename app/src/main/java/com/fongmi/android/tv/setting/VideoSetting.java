@@ -2,6 +2,7 @@ package com.fongmi.android.tv.setting;
 
 import com.fongmi.android.tv.player.effect.video.VideoEffectPreset;
 import com.fongmi.android.tv.player.effect.video.VideoEffectProfile;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Prefers;
 
 public class VideoSetting {
@@ -51,67 +52,107 @@ public class VideoSetting {
     }
 
     public static float getSaturation() {
-        return Math.clamp(Prefers.getFloat("video_saturation", 1.0f), MIN_SATURATION, MAX_SATURATION);
+        return clampSaturation(Prefers.getFloat("video_saturation", 1.0f));
     }
 
     public static void putSaturation(float value) {
-        Prefers.put("video_saturation", Math.clamp(value, MIN_SATURATION, MAX_SATURATION));
+        Prefers.put("video_saturation", clampSaturation(value));
     }
 
     public static float getContrast() {
-        return Math.clamp(Prefers.getFloat("video_contrast", 1.0f), MIN_CONTRAST, MAX_CONTRAST);
+        return clampContrast(Prefers.getFloat("video_contrast", 1.0f));
     }
 
     public static void putContrast(float value) {
-        Prefers.put("video_contrast", Math.clamp(value, MIN_CONTRAST, MAX_CONTRAST));
+        Prefers.put("video_contrast", clampContrast(value));
     }
 
     public static float getBrightness() {
-        return Math.clamp(Prefers.getFloat("video_brightness"), MIN_BRIGHTNESS, MAX_BRIGHTNESS);
+        return clampBrightness(Prefers.getFloat("video_brightness"));
     }
 
     public static void putBrightness(float value) {
-        Prefers.put("video_brightness", Math.clamp(value, MIN_BRIGHTNESS, MAX_BRIGHTNESS));
+        Prefers.put("video_brightness", clampBrightness(value));
     }
 
     public static float getSharpness() {
-        return Math.clamp(Prefers.getFloat("video_sharpness"), MIN_SHARPNESS, MAX_SHARPNESS);
+        return clampSharpness(Prefers.getFloat("video_sharpness"));
     }
 
     public static void putSharpness(float value) {
-        Prefers.put("video_sharpness", Math.clamp(value, MIN_SHARPNESS, MAX_SHARPNESS));
+        Prefers.put("video_sharpness", clampSharpness(value));
     }
 
     public static float getShadow() {
-        return Math.clamp(Prefers.getFloat("video_shadow"), MIN_SHADOW, MAX_SHADOW);
+        return clampShadow(Prefers.getFloat("video_shadow"));
     }
 
     public static void putShadow(float value) {
-        Prefers.put("video_shadow", Math.clamp(value, MIN_SHADOW, MAX_SHADOW));
+        Prefers.put("video_shadow", clampShadow(value));
     }
 
     public static float getGamma() {
-        return Math.clamp(Prefers.getFloat("video_gamma", 1.0f), MIN_GAMMA, MAX_GAMMA);
+        return clampGamma(Prefers.getFloat("video_gamma", 1.0f));
     }
 
     public static void putGamma(float value) {
-        Prefers.put("video_gamma", Math.clamp(value, MIN_GAMMA, MAX_GAMMA));
+        Prefers.put("video_gamma", clampGamma(value));
     }
 
     public static float getHue() {
-        return Math.clamp(Prefers.getFloat("video_hue"), MIN_HUE, MAX_HUE);
+        return clampHue(Prefers.getFloat("video_hue"));
     }
 
     public static void putHue(float value) {
-        Prefers.put("video_hue", Math.clamp(value, MIN_HUE, MAX_HUE));
+        Prefers.put("video_hue", clampHue(value));
     }
 
     public static float getTemperature() {
-        return Math.clamp(Prefers.getFloat("video_temperature"), MIN_TEMPERATURE, MAX_TEMPERATURE);
+        return clampTemperature(Prefers.getFloat("video_temperature"));
     }
 
     public static void putTemperature(float value) {
-        Prefers.put("video_temperature", Math.clamp(value, MIN_TEMPERATURE, MAX_TEMPERATURE));
+        Prefers.put("video_temperature", clampTemperature(value));
+    }
+
+    private static float clampSaturation(float value) {
+        float rust = RustCore.videoSaturation(value);
+        return Float.isNaN(rust) ? Math.clamp(value, MIN_SATURATION, MAX_SATURATION) : rust;
+    }
+
+    private static float clampContrast(float value) {
+        float rust = RustCore.videoContrast(value);
+        return Float.isNaN(rust) ? Math.clamp(value, MIN_CONTRAST, MAX_CONTRAST) : rust;
+    }
+
+    private static float clampBrightness(float value) {
+        float rust = RustCore.videoBrightness(value);
+        return Float.isNaN(rust) ? Math.clamp(value, MIN_BRIGHTNESS, MAX_BRIGHTNESS) : rust;
+    }
+
+    private static float clampSharpness(float value) {
+        float rust = RustCore.videoSharpness(value);
+        return Float.isNaN(rust) ? Math.clamp(value, MIN_SHARPNESS, MAX_SHARPNESS) : rust;
+    }
+
+    private static float clampShadow(float value) {
+        float rust = RustCore.videoShadow(value);
+        return Float.isNaN(rust) ? Math.clamp(value, MIN_SHADOW, MAX_SHADOW) : rust;
+    }
+
+    private static float clampGamma(float value) {
+        float rust = RustCore.videoGamma(value);
+        return Float.isNaN(rust) ? Math.clamp(value, MIN_GAMMA, MAX_GAMMA) : rust;
+    }
+
+    private static float clampHue(float value) {
+        float rust = RustCore.videoHue(value);
+        return Float.isNaN(rust) ? Math.clamp(value, MIN_HUE, MAX_HUE) : rust;
+    }
+
+    private static float clampTemperature(float value) {
+        float rust = RustCore.videoTemperature(value);
+        return Float.isNaN(rust) ? Math.clamp(value, MIN_TEMPERATURE, MAX_TEMPERATURE) : rust;
     }
 
     public static void putCustomProfile(VideoEffectProfile profile) {

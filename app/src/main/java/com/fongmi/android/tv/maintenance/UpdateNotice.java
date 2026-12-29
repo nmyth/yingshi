@@ -2,6 +2,7 @@ package com.fongmi.android.tv.maintenance;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.BuildConfig;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Prefers;
 
 import java.util.Set;
@@ -61,6 +62,8 @@ public final class UpdateNotice {
     /** Numeric x.y.z comparison; anything malformed is never treated as newer. */
     public static boolean newer(String candidate, String current) {
         if (candidate == null || current == null) return false;
+        int rust = RustCore.versionNewer(candidate, current);
+        if (rust >= 0) return rust == 1;
         String version = "[0-9]{1,9}(\\.[0-9]{1,9}){0,3}";
         if (!candidate.matches(version) || !current.matches(version)) return false;
         String[] a = candidate.split("\\."), b = current.split("\\.");
@@ -81,6 +84,8 @@ public final class UpdateNotice {
     }
 
     static boolean mandatory(String minimum, String release, String current) {
+        int rust = RustCore.versionMandatory(minimum, release, current);
+        if (rust >= 0) return rust == 1;
         return newer(minimum, current) && !newer(minimum, release);
     }
 }

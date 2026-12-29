@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.diagnostics;
 
 import android.os.SystemClock;
+import com.github.catvod.rust.RustCore;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.player.media.PlaySpec;
 import java.util.*;
@@ -40,6 +41,11 @@ public final class PlaybackHealth {
      * could not be put down to the source's server or to a proxy in between without it.
      */
     static String via(String url) {
+        String rust = RustCore.playbackVia(url);
+        if (rust != null) return rust;
+        return viaFallback(url);
+    }
+    private static String viaFallback(String url) {
         String value = url == null ? "" : url.trim();
         int at = value.indexOf("://");
         if (at <= 0 || at > 12) return "via=other";
@@ -72,17 +78,29 @@ public final class PlaybackHealth {
         return "via=" + via + " scheme=" + scheme + " kind=" + kind;
     }
     private void account() {
-        long now = clock.getAsLong(), delta = Math.max(0, now - mark); mark = now;
-        if (playRequested && ready >= 0 && !seeking) {
-            if (state == 3) played += delta;
-            if (state == 2) buffered += delta;
-        }
+        long now = clock.getAsLong();
+        long rust = RustCore.playbackAccountDelta(now, mark);
+        long delta = rust >= 0 ? rust : Math.max(0, now - mark);
+        mark = now;
+        int kind = RustCore.playbackCountKind(state, playRequested, ready, seeking);
+        if (kind < 0) {
+            if (playRequested && ready >= 0 && !seeking) {
+                if (state == 3) played += delta;
+                if (state == 2) buffered += delta;
+            }
+        } else if (kind == 1) played += delta;
+        else if (kind == 2) buffered += delta;
     }
     public void state(int next) {
         if (!active) return;
         account();
-        if (next == 3 && ready < 0) ready = mark - started;
-        if (next == 2 && state != 2 && ready >= 0 && playRequested && !seeking) buffers++;
+        long newReady = RustCore.playbackReadyAt(next, ready, started, mark);
+        if (newReady != Long.MIN_VALUE) ready = newReady;
+        else if (next == 3 && ready < 0) ready = mark - started;
+        int startsBuffer = RustCore.playbackStartsBuffer(next, state, ready, playRequested, seeking);
+        if (startsBuffer >= 0) {
+            if (startsBuffer == 1) buffers++;
+        } else if (next == 2 && state != 2 && ready >= 0 && playRequested && !seeking) buffers++;
         state = next;
         if (next == 3) seeking = false;
         lastSummary = new Summary(ready, played, buffered, buffers, error);
@@ -94,7 +112,8 @@ public final class PlaybackHealth {
         if (active) {
             account();
             // A buffered seek can stay READY and never emit another state transition.
-            seeking = state != 3;
+            int rust = RustCore.playbackSeekingAfterSeek(state);
+            seeking = rust >= 0 ? rust == 1 : state != 3;
         }
     }
     public void error(String value) { error = value; log("error", value); finish(); }

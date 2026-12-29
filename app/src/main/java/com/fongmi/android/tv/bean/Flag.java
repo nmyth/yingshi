@@ -89,6 +89,14 @@ public class Flag implements Parcelable, Diffable<Flag> {
     }
 
     public void setEpisodes(String url) {
+        com.github.catvod.rust.RustCore.EpisodeEntry[] entries = com.github.catvod.rust.RustCore.episodeEntries(url);
+        if (entries != null) {
+            for (com.github.catvod.rust.RustCore.EpisodeEntry entry : entries) {
+                Episode episode = Episode.create(entry.name, entry.url);
+                if (!getEpisodes().contains(episode)) getEpisodes().add(episode);
+            }
+            return;
+        }
         String[] urls = url.contains("#") ? url.split("#") : new String[]{url};
         for (int i = 0; i < urls.length; i++) {
             String[] split = urls[i].split("\\$", 2);
@@ -136,6 +144,8 @@ public class Flag implements Parcelable, Diffable<Flag> {
     public Episode closest(String remarks, boolean strict) {
         if (getEpisodes().isEmpty()) return null;
         if (getEpisodes().size() == 1) return getEpisodes().get(0);
+        int index = rustSelect(remarks, true);
+        if (index != com.github.catvod.rust.RustCore.EPISODE_UNAVAILABLE) return index < 0 ? other(strict) : getEpisodes().get(index);
         Episode same = same(remarks);
         if (same != null) return same;
         Episode near = nearest(remarks);
@@ -145,6 +155,8 @@ public class Flag implements Parcelable, Diffable<Flag> {
     // A list can hold several seasons: 第22集 of the season the name states comes before another season's.
     /** This line's own copy of that episode, or null when it has none. */
     public Episode same(String remarks) {
+        int index = rustSelect(remarks, false);
+        if (index != com.github.catvod.rust.RustCore.EPISODE_UNAVAILABLE) return index < 0 ? null : getEpisodes().get(index);
         int number = Util.getNumber(remarks);
         int season = Episode.season(remarks);
         return getEpisodes().stream()
@@ -153,6 +165,20 @@ public class Flag implements Parcelable, Diffable<Flag> {
                     return new Episode.Rule(episode, score > 0 && season != -1 && Episode.season(episode.getName()) == season ? score + 1 : score);
                 })
                 .filter(Episode.Rule::find).max(Comparator.comparingInt(Episode.Rule::score)).map(Episode.Rule::episode).orElse(null);
+    }
+
+    /** The chosen episode index from Rust, -1 for none, or EPISODE_UNAVAILABLE so Java matches it. */
+    private int rustSelect(String remarks, boolean nearest) {
+        if (remarks == null) return com.github.catvod.rust.RustCore.EPISODE_UNAVAILABLE;
+        List<Episode> list = getEpisodes();
+        String[] names = new String[list.size()];
+        int[] numbers = new int[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            Episode episode = list.get(i);
+            names[i] = episode.getName();
+            numbers[i] = episode.getNumber();
+        }
+        return com.github.catvod.rust.RustCore.episodeSelect(names, numbers, remarks, nearest);
     }
 
     /**
@@ -192,6 +218,11 @@ public class Flag implements Parcelable, Diffable<Flag> {
      */
     public void refreshEpisodes(List<Episode> fresh, boolean rev) {
         if (fresh.isEmpty()) return;
+        com.github.catvod.rust.RustCore.MergePlan plan = mergePlan(fresh, rev);
+        if (plan != null && plan.steps != null) {
+            applyMerge(fresh, plan);
+            return;
+        }
         Episode playing = position >= 0 && position < getEpisodes().size() ? getEpisodes().get(position) : null;
         java.util.Map<String, java.util.ArrayDeque<Episode>> kept = new java.util.HashMap<>();
         // In the source's order (the list in hand is reversed under 倒序), so the n-th of a name meets the n-th.
@@ -214,6 +245,42 @@ public class Flag implements Parcelable, Diffable<Flag> {
         getEpisodes().addAll(merged);
         if (playing == null) return;
         for (int i = 0; i < merged.size(); i++) if (merged.get(i) == playing) position = i;
+    }
+
+    /** The source's order is the one in hand, reversed when the list is shown reversed. */
+    private com.github.catvod.rust.RustCore.MergePlan mergePlan(List<Episode> fresh, boolean rev) {
+        List<Episode> kept = getEpisodes();
+        String[] keptNames = new String[kept.size()];
+        for (int i = 0; i < kept.size(); i++) keptNames[i] = kept.get(i).getName();
+        String[] freshNames = new String[fresh.size()];
+        String[] freshUrls = new String[fresh.size()];
+        for (int i = 0; i < fresh.size(); i++) {
+            Episode item = fresh.get(i);
+            freshNames[i] = item.getName();
+            freshUrls[i] = item.getUrl();
+        }
+        int playing = position >= 0 && position < kept.size() ? position : -1;
+        return com.github.catvod.rust.RustCore.episodeMerge(keptNames, freshNames, freshUrls, playing, rev);
+    }
+
+    /** Rebuilds the list from the plan; a kept slot is the same object, so what plays keeps its state. */
+    private void applyMerge(List<Episode> fresh, com.github.catvod.rust.RustCore.MergePlan plan) {
+        List<Episode> kept = getEpisodes();
+        Episode playing = position >= 0 && position < kept.size() ? kept.get(position) : null;
+        List<Episode> merged = new ArrayList<>(plan.steps.length);
+        for (com.github.catvod.rust.RustCore.MergeStep step : plan.steps) {
+            if (step.kept != null && step.kept >= 0 && step.kept < kept.size()) {
+                Episode old = kept.get(step.kept);
+                old.refreshUrl(step.url);
+                merged.add(old);
+            } else if (step.fresh != null && step.fresh >= 0 && step.fresh < fresh.size()) {
+                merged.add(fresh.get(step.fresh));
+            }
+        }
+        getEpisodes().clear();
+        getEpisodes().addAll(merged);
+        if (plan.playing != null) position = plan.playing;
+        else if (playing != null) position = merged.indexOf(playing);
     }
 
     public void mergeEpisodes(List<Episode> items, boolean rev) {

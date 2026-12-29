@@ -21,6 +21,8 @@ public final class JsFailure {
 
     /** " js=ReferenceError missing=net", " js=SyntaxError", " js=module", or nothing when the text says none of it. */
     public static String describe(String message) {
+        String described = com.github.catvod.rust.RustCore.jsFailure(message);
+        if (described != null) return described;
         if (message == null || message.isEmpty()) return "";
         String first = message.length() > 400 ? message.substring(0, 400) : message;
         int line = first.indexOf('\n');

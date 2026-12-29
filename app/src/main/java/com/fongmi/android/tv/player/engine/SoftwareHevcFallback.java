@@ -2,6 +2,8 @@ package com.fongmi.android.tv.player.engine;
 
 import java.util.Locale;
 
+import com.github.catvod.rust.RustCore;
+
 /**
  * Stateless guards for the protected Exo software-HEVC to MPV fallback.
  *
@@ -44,6 +46,8 @@ public final class SoftwareHevcFallback {
     }
 
     public static boolean isTarget(String decoderName, String sampleMimeType, int width, int height) {
+        int rust = RustCore.hevcTarget(decoderName, sampleMimeType, width, height);
+        if (rust >= 0) return rust == 1;
         if (!isSoftwareDecoder(decoderName)) return false;
         if (!VIDEO_HEVC_MIME.equals(sampleMimeType)) return false;
         if (width <= 0 || height <= 0) return false;
@@ -69,6 +73,8 @@ public final class SoftwareHevcFallback {
     }
 
     public static boolean isAllowed(boolean mpvAvailable, boolean drm, String scheme) {
+        int rust = RustCore.hevcAllowed(mpvAvailable, drm, scheme);
+        if (rust >= 0) return rust == 1;
         return mpvAvailable && !drm && !"smb".equalsIgnoreCase(scheme);
     }
 
@@ -83,6 +89,8 @@ public final class SoftwareHevcFallback {
      * deterministic and unit-testable without an Android device.</p>
      */
     public static boolean isArmRuntime(String[] supportedAbis) {
+        int rust = RustCore.hevcArmRuntime(joinAbis(supportedAbis));
+        if (rust >= 0) return rust == 1;
         if (supportedAbis == null || supportedAbis.length == 0) return true;
         // SUPPORTED_ABIS is ordered by the ABI that the current runtime uses
         // first.  Houdini based x86 devices commonly advertise ARM ABIs as
@@ -91,5 +99,15 @@ public final class SoftwareHevcFallback {
         String primary = supportedAbis[0];
         return "arm64-v8a".equalsIgnoreCase(primary)
                 || "armeabi-v7a".equalsIgnoreCase(primary);
+    }
+
+    private static String joinAbis(String[] supportedAbis) {
+        if (supportedAbis == null || supportedAbis.length == 0) return "";
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < supportedAbis.length; i++) {
+            if (i > 0) builder.append('\n');
+            if (supportedAbis[i] != null) builder.append(supportedAbis[i]);
+        }
+        return builder.toString();
     }
 }

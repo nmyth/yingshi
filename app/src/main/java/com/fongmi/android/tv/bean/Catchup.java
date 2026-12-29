@@ -2,7 +2,12 @@ package com.fongmi.android.tv.bean;
 
 import android.text.TextUtils;
 
+import com.github.catvod.rust.RustCore;
 import com.google.gson.annotations.SerializedName;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 import java.net.URI;
 import java.time.Instant;
@@ -89,7 +94,9 @@ public class Catchup {
     }
 
     public boolean match(String url) {
-        return url.contains(getRegex()) || Pattern.compile(getRegex()).matcher(url).find();
+        int rust = RustCore.catchupMatch(url, getRegex());
+        if (rust >= 0) return rust == 1;
+        return Pattern.compile(getRegex()).matcher(url).find();
     }
 
     public boolean isEmpty() {
@@ -103,15 +110,45 @@ public class Catchup {
     private String append(String url, String result) {
         String[] splits = getReplace().split(",", 2);
         if (splits.length == 2) url = url.replaceAll(splits[0], splits[1]);
+        String rust = RustCore.catchupAppend(url, result);
+        if (rust != null) return rust;
         if (!TextUtils.isEmpty(URI.create(url).getQuery())) result = result.replace("?", "&");
         return url + result;
     }
 
     public String format(String url, EpgData data) {
+        String rust = RustCore.catchupFormat(getSource(), data.getStartTime(), data.getEndTime(), zoneOffset(data.getStartTime()), zoneOffset(data.getEndTime()));
+        if (rust != null) return isDefault() ? rust : append(url, rust);
         String result = getSource();
+        String tokens = RustCore.catchupTokens(result);
+        if (tokens != null) {
+            try {
+                JsonArray array = JsonParser.parseString(tokens).getAsJsonArray();
+                for (JsonElement element : array) {
+                    JsonObject token = element.getAsJsonObject();
+                    String raw = token.get("token").getAsString();
+                    String kind = token.get("kind").getAsString();
+                    String fmt = token.get("format").getAsString();
+                    String value = switch (kind) {
+                        case "start" -> formatTime(data.getStartTime(), fmt);
+                        case "end" -> formatTime(data.getEndTime(), fmt);
+                        case "utcStart" -> String.valueOf(data.getStartTime() / 1000);
+                        case "utcEnd" -> String.valueOf(data.getEndTime() / 1000);
+                        default -> "";
+                    };
+                    result = result.replace(raw, value);
+                }
+                return isDefault() ? result : append(url, result);
+            } catch (RuntimeException ignored) {
+            }
+        }
         Matcher matcher = TOKEN_PATTERN.matcher(result);
         while (matcher.find()) result = result.replace(matcher.group(1), format(matcher.group(1), data.getStartTime(), data.getEndTime()));
         return isDefault() ? result : append(url, result);
+    }
+
+    private static int zoneOffset(long millis) {
+        return ZoneId.systemDefault().getRules().getOffset(Instant.ofEpochMilli(millis)).getTotalSeconds();
     }
 
     private String formatTime(long millis, String fmt) {

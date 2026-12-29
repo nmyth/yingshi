@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.discovery;
 
+import com.github.catvod.rust.RustCore;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -97,7 +99,8 @@ public final class AiDramaCatalog {
         public State(AiDramaCatalog catalog, String scope) {
             this.catalog = Objects.requireNonNull(catalog); this.scope = text(scope);
             categoryId = catalog.isEmpty() ? "" : catalog.categories.get(0).id;
-            defaults();
+            String rust = RustCore.aiDramaStateNew(catalogJson(catalog), this.scope);
+            if (rust == null || !applyState(rust)) defaults();
         }
         public String categoryId() { return categoryId; }
         public String value(String key) { return CATEGORY.equals(key) ? categoryId : values.getOrDefault(key, ""); }
@@ -105,6 +108,14 @@ public final class AiDramaCatalog {
         public List<Group> groups() { return catalog.groups(this); }
 
         public boolean select(String key, String value) {
+            String rust = RustCore.aiDramaStateSelect(catalogJson(catalog), json(), key, value);
+            if (rust != null) try {
+                JsonObject result = JsonParser.parseString(rust).getAsJsonObject();
+                boolean changed = result.get("changed").getAsBoolean();
+                if (changed) applyState(result.get("state").toString());
+                return changed;
+            } catch (RuntimeException ignored) {
+            }
             if (CATEGORY.equals(key)) {
                 Category next = catalog.category(value), previous = catalog.category(categoryId);
                 if (next == null || categoryId.equals(value)) return false;
@@ -141,11 +152,15 @@ public final class AiDramaCatalog {
             return copy;
         }
         public String serialize() {
+            String rust = RustCore.aiDramaStateSerialize(json());
+            if (rust != null) return rust;
             JsonObject json = new JsonObject(), extend = new JsonObject();
             json.addProperty("scope", scope); json.addProperty("category", categoryId);
             values.forEach(extend::addProperty); json.add("extend", extend); return json.toString();
         }
         public void restore(String saved) {
+            String rust = RustCore.aiDramaStateRestore(catalogJson(catalog), json(), saved);
+            if (rust != null && applyState(rust)) return;
             if (saved == null || saved.isEmpty() || scope.isEmpty()) return;
             try {
                 JsonElement parsed = JsonParser.parseString(saved);
@@ -164,10 +179,39 @@ public final class AiDramaCatalog {
                     }
             } catch (RuntimeException ignored) { /* Damaged or obsolete choices retain real defaults. */ }
         }
+
+        private String json() {
+            JsonObject json = new JsonObject(), extend = new JsonObject();
+            json.addProperty("scope", scope); json.addProperty("category", categoryId);
+            values.forEach(extend::addProperty); json.add("extend", extend); return json.toString();
+        }
+
+        private boolean applyState(String state) {
+            try {
+                JsonElement parsed = JsonParser.parseString(state);
+                if (!parsed.isJsonObject()) return false;
+                JsonObject json = parsed.getAsJsonObject();
+                String category = string(json.get("category"));
+                if (category == null) return false;
+                JsonElement extend = json.get("extend");
+                if (extend != null && !extend.isJsonObject()) return false;
+                categoryId = category;
+                values.clear();
+                if (extend != null) for (var entry : extend.getAsJsonObject().entrySet()) {
+                    String value = string(entry.getValue());
+                    if (value != null) values.put(entry.getKey(), value);
+                }
+                return true;
+            } catch (RuntimeException invalid) {
+                return false;
+            }
+        }
     }
 
     /** A saved selection reduced to its type (category); topic and sort fall back to their defaults. */
     public static String typeOnly(String saved) {
+        String rust = RustCore.aiDramaStateTypeOnly(saved);
+        if (rust != null) return rust;
         if (saved == null || saved.isEmpty()) return "";
         try {
             JsonElement parsed = JsonParser.parseString(saved);
@@ -178,6 +222,65 @@ public final class AiDramaCatalog {
         } catch (RuntimeException ignored) {
             return "";
         }
+    }
+
+    static String catalogJson(AiDramaCatalog catalog) {
+        if (catalog == null) return "{}";
+        JsonObject root = new JsonObject();
+        JsonArray categories = new JsonArray();
+        for (Category category : catalog.categories) {
+            JsonObject item = new JsonObject();
+            item.addProperty("id", category.id);
+            item.addProperty("label", category.label);
+            JsonArray groups = new JsonArray();
+            for (Group group : category.groups) {
+                JsonObject node = new JsonObject();
+                node.addProperty("key", group.key);
+                node.addProperty("label", group.label);
+                node.addProperty("initial", group.initial);
+                JsonArray options = new JsonArray();
+                for (Option option : group.options) {
+                    JsonObject value = new JsonObject();
+                    value.addProperty("label", option.label);
+                    value.addProperty("value", option.value);
+                    options.add(value);
+                }
+                node.add("options", options);
+                groups.add(node);
+            }
+            item.add("groups", groups);
+            categories.add(item);
+        }
+        root.add("categories", categories);
+        root.addProperty("complete", catalog.complete);
+        return root.toString();
+    }
+
+    static AiDramaCatalog fromJson(String json, boolean complete) {
+        JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+        List<Category> categories = new ArrayList<>();
+        JsonArray categoryNodes = root.has("categories") ? root.getAsJsonArray("categories") : new JsonArray();
+        for (JsonElement element : categoryNodes) {
+            if (element == null || !element.isJsonObject()) continue;
+            JsonObject node = element.getAsJsonObject();
+            List<Group> groups = new ArrayList<>();
+            JsonArray groupNodes = node.has("groups") ? node.getAsJsonArray("groups") : new JsonArray();
+            for (JsonElement groupElement : groupNodes) {
+                if (groupElement == null || !groupElement.isJsonObject()) continue;
+                JsonObject groupNode = groupElement.getAsJsonObject();
+                List<Option> options = new ArrayList<>();
+                JsonArray optionNodes = groupNode.has("options") ? groupNode.getAsJsonArray("options") : new JsonArray();
+                for (JsonElement optionElement : optionNodes) {
+                    if (optionElement == null || !optionElement.isJsonObject()) continue;
+                    JsonObject optionNode = optionElement.getAsJsonObject();
+                    options.add(new Option(string(optionNode.get("label")), string(optionNode.get("value"))));
+                }
+                groups.add(new Group(string(groupNode.get("key")), string(groupNode.get("label")),
+                        string(groupNode.get("initial")), options));
+            }
+            categories.add(new Category(string(node.get("id")), string(node.get("label")), groups));
+        }
+        return new AiDramaCatalog(categories, complete);
     }
 
     private static String string(JsonElement value) {

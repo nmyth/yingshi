@@ -9,6 +9,7 @@ import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.utils.Task;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderNull;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Crypto;
 
 import org.json.JSONObject;
@@ -36,15 +37,18 @@ public class BaseLoader {
     }
 
     private static boolean isJs(String api) {
-        return api.contains(".js");
+        int kind = RustCore.pluginKind(api);
+        return kind < 0 ? api.contains(".js") : kind == RustCore.PLUGIN_JS;
     }
 
     private static boolean isPy(String api) {
-        return api.contains(".py");
+        int kind = RustCore.pluginKind(api);
+        return kind < 0 ? api.contains(".py") : kind == RustCore.PLUGIN_PY;
     }
 
     private static boolean isCsp(String api) {
-        return api.startsWith("csp_");
+        int kind = RustCore.pluginKind(api);
+        return kind < 0 ? api.startsWith("csp_") : kind == RustCore.PLUGIN_CSP;
     }
 
     public void clear() {

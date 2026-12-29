@@ -5,6 +5,7 @@ import android.net.Uri;
 import androidx.media3.datasource.HttpDataSource;
 
 import com.github.catvod.net.NetTrace;
+import com.github.catvod.rust.RustCore;
 
 import java.nio.charset.StandardCharsets;
 
@@ -31,7 +32,8 @@ public record SourceRefusal(int port, int status, String text) {
     }
 
     static SourceRefusal of(String host, int port, int status, byte[] body) {
-        if (!isLocal(host) || status < 400) return null;
+        int rust = RustCore.sourceRefusal(host, status);
+        if (rust >= 0 ? rust != 1 : !isLocal(host) || status < 400) return null;
         return new SourceRefusal(port, status, text(body));
     }
 

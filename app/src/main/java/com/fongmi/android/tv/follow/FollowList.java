@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.follow;
 
+import com.github.catvod.rust.RustCore;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -44,6 +45,9 @@ public final class FollowList {
     }
 
     private boolean isDue(Entry entry, long now) {
+        int rust = RustCore.followDue(entry != null, entry == null ? 0 : entry.count,
+                entry == null ? 0 : entry.checked, now);
+        if (rust >= 0) return rust == 1;
         if (entry == null) return true;
         long age = now - entry.checked;
         // A negative age means the clock moved back since: look again rather than wait for it to catch up.
@@ -54,8 +58,24 @@ public final class FollowList {
     synchronized boolean checked(String key, int count, long now) {
         Entry entry = entries.get(key);
         if (entry == null) entries.put(key, entry = new Entry());
-        boolean first = entry.count == 0;
         entry.checked = now;
+        String rust = RustCore.followChecked(entry.count, count);
+        if (rust != null) {
+            int comma = rust.indexOf(',');
+            if (comma > 0) {
+                try {
+                    boolean updated = Integer.parseInt(rust.substring(0, comma)) == 1;
+                    entry.count = Integer.parseInt(rust.substring(comma + 1));
+                    if (updated) {
+                        entry.updated = true;
+                        entry.told = false;
+                    }
+                    return updated;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        boolean first = entry.count == 0;
         if (count <= entry.count) return false;
         entry.count = count;
         if (first) return false;
@@ -68,7 +88,8 @@ public final class FollowList {
     synchronized boolean seen(String key, int count) {
         Entry entry = entries.computeIfAbsent(key, item -> new Entry());
         boolean updated = entry.updated;
-        entry.count = Math.max(entry.count, count);
+        int rust = RustCore.followSeen(entry.count, count);
+        entry.count = rust >= 0 ? rust : Math.max(entry.count, count);
         entry.updated = false;
         return updated;
     }
@@ -100,7 +121,9 @@ public final class FollowList {
     synchronized void announced(Map<String, Integer> delivered) {
         delivered.forEach((key, count) -> {
             Entry entry = entries.get(key);
-            if (entry != null && entry.count == count && entry.updated) entry.told = true;
+            if (entry == null || !entry.updated) return;
+            int rust = RustCore.followAnnounced(entry.count, count);
+            if (rust >= 0 ? rust == 1 : entry.count == count) entry.told = true;
         });
     }
 

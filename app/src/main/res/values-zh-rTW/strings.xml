@@ -1,7 +1,7 @@
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
 
     <!-- App -->
-    <string name="app_name">影視倉+</string>
+    <string name="app_name">影視</string>
 
     <string-array name="select_engine">
         <item>Exo / Media3 · 推薦（穩定優先）</item>

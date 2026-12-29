@@ -9,6 +9,7 @@ import android.os.SystemClock;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.utils.UrlUtil;
+import com.github.catvod.rust.RustCore;
 import com.forcetech.Util;
 import com.github.catvod.net.OkHttp;
 import com.google.common.net.HttpHeaders;
@@ -24,7 +25,10 @@ public class Force implements Source.Extractor, ServiceConnection {
 
     @Override
     public boolean match(Uri uri) {
-        return PATTERN.matcher(UrlUtil.scheme(uri)).find();
+        String scheme = UrlUtil.scheme(uri);
+        int rust = RustCore.extractorForce(scheme);
+        if (rust >= 0) return rust == 1;
+        return PATTERN.matcher(scheme).find();
     }
 
     private void init(String scheme) {

@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.maintenance;
 
+import com.github.catvod.rust.RustCore;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -28,20 +30,32 @@ public final class ReleaseNotes {
 
     /** The version below which this release is mandatory, or empty when the release is optional. */
     public static String minVersion(String text) {
+        RustCore.NoteInfo rust = rust(text);
+        if (rust != null) return value(rust.minVersion);
         return marker(text, MIN_VERSION);
     }
 
     /** The publisher's reason shown for a mandatory update, or empty. */
     public static String importantReason(String text) {
+        RustCore.NoteInfo rust = rust(text);
+        if (rust != null) return value(rust.importantReason);
         return marker(text, IMPORTANT);
     }
 
     public static String plain(String text) {
+        RustCore.NoteInfo rust = rust(text);
+        if (rust != null) return value(rust.plain);
         if (text == null) return "";
         return inline(visible(text).replaceAll("(?m)^#{1,6}\\s+", "")).trim();
     }
 
     public static List<Item> items(String text) {
+        RustCore.NoteInfo rust = rust(text);
+        if (rust != null && rust.items != null) {
+            List<Item> items = new ArrayList<>(rust.items.length);
+            for (RustCore.NoteEntry entry : rust.items) items.add(new Item(value(entry.tag), value(entry.text)));
+            return items;
+        }
         if (text == null || text.trim().isEmpty()) return Collections.emptyList();
         List<Item> items = new ArrayList<>();
         String tag = "";
@@ -58,6 +72,15 @@ public final class ReleaseNotes {
             if (!body.isEmpty()) items.add(new Item(tag, body));
         }
         return items;
+    }
+
+    private static RustCore.NoteInfo rust(String text) {
+        RustCore.NoteSelection selection = RustCore.releaseNotes(text == null ? "" : text);
+        return selection != null && selection.ok ? selection.data : null;
+    }
+
+    private static String value(String text) {
+        return text == null ? "" : text;
     }
 
     private static String marker(String text, Pattern pattern) {

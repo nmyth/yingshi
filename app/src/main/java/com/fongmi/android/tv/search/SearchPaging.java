@@ -2,6 +2,7 @@ package com.fongmi.android.tv.search;
 
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Vod;
+import com.github.catvod.rust.RustCore;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -134,9 +135,9 @@ public final class SearchPaging {
     public void next(boolean retry, boolean scanning, boolean force) {
         if (!host.canPage()) return;
         String key = host.selected();
-        if (key.isEmpty() || loadingKey != null || exhausted.contains(key) || (!retry && failed.contains(key))) return;
-        if (scanning && emptyScans >= MAX_EMPTY_SCANS) return;
-        if (!force && !host.nearEnd()) return;
+        if (pageBlocked(key.isEmpty(), loadingKey != null, exhausted.contains(key), failed.contains(key), retry)) return;
+        if (scanBlocked(scanning, emptyScans)) return;
+        if (scrollBlocked(force, host.nearEnd())) return;
         Site source = host.source(key);
         if (source == null) return;
         int page = pages.getOrDefault(key, 1) + 1;
@@ -187,7 +188,7 @@ public final class SearchPaging {
         if (!host.selected().equals(key) || !host.alive()) return;
         String retryKey = retryKey(key, page);
         int attempt = attempts.getOrDefault(retryKey, 0);
-        if (attempt >= MAX_AUTO_RETRIES) {
+        if (!retryAllowed(attempt)) {
             host.updateEmpty();
             return;
         }
@@ -199,10 +200,35 @@ public final class SearchPaging {
         };
         Runnable old = pendingRetries.put(retryKey, retry);
         if (old != null) host.remove(old);
-        host.postDelayed(retry, RETRY_DELAY_MS * (attempt + 1L));
+        host.postDelayed(retry, retryDelay(attempt));
     }
 
     private static String retryKey(String key, int page) {
         return key + "\u0000" + page;
+    }
+
+    private static boolean pageBlocked(boolean keyEmpty, boolean loading, boolean exhausted, boolean failed, boolean retry) {
+        int rust = RustCore.searchPageBlocked(keyEmpty, loading, exhausted, failed, retry);
+        return rust >= 0 ? rust == 1 : keyEmpty || loading || exhausted || (!retry && failed);
+    }
+
+    private static boolean scanBlocked(boolean scanning, int emptyScans) {
+        int rust = RustCore.searchScanBlocked(scanning, emptyScans);
+        return rust >= 0 ? rust == 1 : scanning && emptyScans >= MAX_EMPTY_SCANS;
+    }
+
+    private static boolean scrollBlocked(boolean force, boolean nearEnd) {
+        int rust = RustCore.searchScrollBlocked(force, nearEnd);
+        return rust >= 0 ? rust == 1 : !force && !nearEnd;
+    }
+
+    private static boolean retryAllowed(int attempt) {
+        int rust = RustCore.searchRetryAllowed(attempt);
+        return rust >= 0 ? rust == 1 : attempt < MAX_AUTO_RETRIES;
+    }
+
+    private static long retryDelay(int attempt) {
+        long rust = RustCore.searchRetryDelay(attempt);
+        return rust != Long.MIN_VALUE ? rust : RETRY_DELAY_MS * (attempt + 1L);
     }
 }

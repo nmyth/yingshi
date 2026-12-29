@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.discovery;
 
+import com.github.catvod.rust.RustCore;
+import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.List;
@@ -9,6 +11,8 @@ import java.util.regex.Pattern;
 
 /** Explicit catalog metadata only; names, plot descriptions and performers are not age labels. */
 public final class DiscoveryContentGate {
+    private static final Gson GSON = new Gson();
+
     private static final Pattern ADULT = Pattern.compile(
             "18\\s*\\+|(?:^|[^a-z0-9])(?:r[- ]?18\\+?|xxx|porn(?:ographic)?|hentai|adult|nc[- ]?17)(?:$|[^a-z0-9])|"
                     + "成人(?:向|片|電影|电影|視頻|视频|影視|影视|頻道|频道|專區|专区|內容|内容)?|情色|色情|倫理|伦理|限制[級级]",
@@ -24,6 +28,10 @@ public final class DiscoveryContentGate {
 
     public static boolean isAdult(String... metadata) {
         if (metadata == null) return false;
+        List<String> values = new java.util.ArrayList<>();
+        for (String value : metadata) if (value != null) values.add(value);
+        int rust = RustCore.contentAdult(GSON.toJson(values));
+        if (rust >= 0) return rust == 1;
         for (String value : metadata) {
             if (value == null) continue;
             // An education category describes its audience, not restricted entertainment.
@@ -36,6 +44,10 @@ public final class DiscoveryContentGate {
 
     /** Numeric values carry age meaning only in a declared age/content-rating facet. */
     public static boolean isAdultAgeChoice(String key, String label, String... values) {
+        List<String> nonNull = new java.util.ArrayList<>();
+        if (values != null) for (String value : values) if (value != null) nonNull.add(value);
+        int rust = RustCore.contentAdultAge(key, label, GSON.toJson(nonNull));
+        if (rust >= 0) return rust == 1;
         String normalizedKey = normalize(key).replaceAll("[_\\- ]", "");
         String normalizedLabel = normalize(label).replaceAll("[_\\- ]", "");
         boolean ageFacet = AGE.contains(normalizedKey) || AGE.contains(normalizedLabel)
@@ -46,6 +58,8 @@ public final class DiscoveryContentGate {
     }
 
     public static boolean isMovie(String label) {
+        int rust = RustCore.contentMovie(label);
+        if (rust >= 0) return rust == 1;
         String value = normalize(label);
         if (isTelevision(value) || isVariety(value)) return false;
         if (value.contains("电影") || value.contains("電影") || value.contains("影片")) return true;
@@ -56,6 +70,8 @@ public final class DiscoveryContentGate {
     }
 
     public static boolean isTelevision(String label) {
+        int rust = RustCore.contentTelevision(label);
+        if (rust >= 0) return rust == 1;
         String value = normalize(label);
         if (value.equals("电视") || value.equals("電視") || value.contains("电视剧") || value.contains("電視劇") || value.contains("剧集") || value.contains("劇集")
                 || value.contains("连续剧") || value.contains("連續劇") || value.contains("短剧") || value.contains("短劇")) return true;
@@ -64,6 +80,8 @@ public final class DiscoveryContentGate {
     }
 
     public static boolean isVariety(String label) {
+        int rust = RustCore.contentVariety(label);
+        if (rust >= 0) return rust == 1;
         String value = normalize(label);
         return value.contains("综艺") || value.contains("綜藝")
                 || value.matches(".*(?:^|[^a-z])(?:variety|shows?)(?:$|[^a-z]).*");
@@ -71,6 +89,8 @@ public final class DiscoveryContentGate {
 
     public static boolean isAdultMetadata(JsonObject object) {
         if (object == null) return false;
+        int rust = RustCore.contentMetadata(GSON.toJson(object));
+        if (rust >= 0) return rust == 1;
         for (var field : object.entrySet()) {
             String key = field.getKey().replaceAll("[_\\- ]", "").toLowerCase(Locale.ROOT);
             JsonElement value = field.getValue();

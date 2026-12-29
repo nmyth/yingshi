@@ -10,6 +10,7 @@ import android.view.Display;
 import android.view.WindowManager;
 
 import com.fongmi.android.tv.BuildConfig;
+import com.github.catvod.rust.RustCore;
 import com.fongmi.android.tv.setting.PlayerSetting;
 import com.github.catvod.utils.Path;
 import com.google.gson.Gson;
@@ -27,9 +28,12 @@ import java.util.Map;
  * the video decoders' declared limits. It holds no account, network, location or media data.
  */
 public final class DeviceReport {
-    private static final String[] VIDEO_TYPES = {"video/avc", "video/hevc", "video/x-vnd.on2.vp9", "video/av01", "video/dolby-vision"};
+    private static final String[] VIDEO_TYPES = {"video/avc", "video/hevc", "video/vvc", "video/x-vnd.on2.vp9", "video/av01", "video/avs2", "video/avs3", "video/dolby-vision", "image/webp"};
     private static final int MAX_DECODERS_PER_TYPE = 4;
     private static final int MAX_ENCODED_LENGTH = 8000;
+    private static final int FIT_KEEP = 0;
+    private static final int FIT_DROP_DECODERS = 1;
+    private static final int FIT_GIVE_UP = 2;
 
     private DeviceReport() {}
 
@@ -38,14 +42,32 @@ public final class DeviceReport {
         try {
             Map<String, Object> report = collect(context);
             String encoded = encode(report);
-            if (encoded.length() > MAX_ENCODED_LENGTH) {
-                report.remove("decoders");
-                encoded = encode(report);
-            }
-            return encoded.length() > MAX_ENCODED_LENGTH ? "" : encoded;
+            int fit = fit(0, encoded.length());
+            if (fit == FIT_KEEP) return encoded;
+            if (fit != FIT_DROP_DECODERS) return "";
+            report.remove("decoders");
+            encoded = encode(report);
+            return fit(1, encoded.length()) == FIT_KEEP ? encoded : "";
         } catch (RuntimeException ignored) {
             return "";
         }
+    }
+
+    static int fit(int stage, int length) {
+        int rust = RustCore.devicePayloadFit(stage, length);
+        if (rust >= 0) return rust;
+        if (length <= MAX_ENCODED_LENGTH) return FIT_KEEP;
+        return stage == 0 ? FIT_DROP_DECODERS : FIT_GIVE_UP;
+    }
+
+    static boolean decoderRoom(int count) {
+        int rust = RustCore.deviceDecoderRoom(count);
+        return rust >= 0 ? rust == 1 : count < MAX_DECODERS_PER_TYPE;
+    }
+
+    static String mb(long bytes) {
+        String rust = RustCore.deviceFormatMb(bytes);
+        return rust != null ? rust : String.format(Locale.ROOT, "%.1f", bytes / 1_048_576.0);
     }
 
     private static String encode(Map<String, Object> report) {
@@ -56,6 +78,8 @@ public final class DeviceReport {
     private static Map<String, Object> collect(Context context) {
         Map<String, Object> report = new LinkedHashMap<>();
         report.put("app", BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ") " + BuildConfig.FLAVOR);
+        report.put("rust", RustCore.selfTest());
+        DiagnosticLog.write(context, "rust_core", RustCore.selfTest());
         report.put("manufacturer", Build.MANUFACTURER);
         report.put("brand", Build.BRAND);
         report.put("model", Build.MODEL);
@@ -90,10 +114,6 @@ public final class DeviceReport {
                 + " free=" + mb(cache.getUsableSpace());
     }
 
-    private static String mb(long bytes) {
-        return String.format(Locale.ROOT, "%.1f", bytes / 1_048_576.0);
-    }
-
     private static String display(Context context) {
         WindowManager manager = context.getSystemService(WindowManager.class);
         if (manager == null) return "unknown";
@@ -125,7 +145,7 @@ public final class DeviceReport {
         for (String type : VIDEO_TYPES) {
             List<String> names = new ArrayList<>();
             for (MediaCodecInfo info : infos) {
-                if (info.isEncoder() || names.size() >= MAX_DECODERS_PER_TYPE || !supports(info, type)) continue;
+                if (info.isEncoder() || !decoderRoom(names.size()) || !supports(info, type)) continue;
                 names.add(describe(info, type));
             }
             if (!names.isEmpty()) result.put(type, names);

@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.player.effect.video;
 
+import com.github.catvod.rust.RustCore;
+
 public final class VideoEffectProfile {
 
     private static final VideoEffectProfile OFF = custom(1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
@@ -36,7 +38,13 @@ public final class VideoEffectProfile {
     }
 
     public static VideoEffectProfile of(int preset) {
-        return switch (VideoEffectPreset.clamp(preset)) {
+        int mode = VideoEffectPreset.clamp(preset);
+        if (mode == VideoEffectPreset.OFF || mode == VideoEffectPreset.CUSTOM) return off();
+        float[] values = RustCore.videoEffectProfile(mode);
+        if (values != null && values.length == 9) {
+            return new VideoEffectProfile(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8]);
+        }
+        return switch (mode) {
             case VideoEffectPreset.NATURAL -> basic(1.02f, 1.02f, 0.0f, 0.04f, 0.035f, 0.0f);
             case VideoEffectPreset.VIVID -> basic(1.26f, 1.12f, 0.01f, 0.14f, 0.035f, 0.0f);
             case VideoEffectPreset.CLEAR -> basic(1.04f, 1.12f, 0.0f, 0.36f, 0.025f, 0.02f);
@@ -63,10 +71,14 @@ public final class VideoEffectProfile {
     }
 
     float redGain() {
+        float rust = RustCore.videoRedGain(temperature);
+        if (!Float.isNaN(rust)) return rust;
         return temperature >= 0.0f ? 1.0f + temperature * 0.0015f : 1.0f + temperature * 0.0012f;
     }
 
     float blueGain() {
+        float rust = RustCore.videoBlueGain(temperature);
+        if (!Float.isNaN(rust)) return rust;
         return temperature >= 0.0f ? 1.0f - temperature * 0.0012f : 1.0f - temperature * 0.0015f;
     }
 
@@ -103,18 +115,26 @@ public final class VideoEffectProfile {
     }
 
     boolean isNoOp() {
+        int rust = RustCore.videoEffectNoOp(saturation, contrast, brightness, temperature, gamma, hue, sharpness, shadowLift);
+        if (rust >= 0) return rust == 1;
         return isColorNoOp() && isToneNoOp() && isDetailNoOp();
     }
 
     boolean isColorNoOp() {
+        int rust = RustCore.videoColorNoOp(saturation, contrast, brightness, temperature);
+        if (rust >= 0) return rust == 1;
         return saturation == 1.0f && contrast == 1.0f && brightness == 0.0f && redGain() == 1.0f && blueGain() == 1.0f;
     }
 
     boolean isToneNoOp() {
+        int rust = RustCore.videoToneNoOp(gamma, hue);
+        if (rust >= 0) return rust == 1;
         return gamma == 1.0f && hue == 0.0f;
     }
 
     boolean isDetailNoOp() {
+        int rust = RustCore.videoDetailNoOp(sharpness, shadowLift);
+        if (rust >= 0) return rust == 1;
         return sharpness == 0.0f && shadowLift == 0.0f;
     }
 }

@@ -13,6 +13,7 @@ import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.impl.Diffable;
 import com.fongmi.android.tv.utils.Sniffer;
 import com.fongmi.android.tv.utils.Util;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Trans;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
@@ -27,14 +28,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
-import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
 @Root(strict = false)
 public class Vod implements Parcelable, Diffable<Vod> {
-
-    // Cards read the remark label twice per bind (text and visibility); compile the pattern once.
-    private static final Pattern ZERO_SCORE = Pattern.compile("0+(\\.0+)?\\s*分?");
 
     @Element(name = "id", required = false)
     @SerializedName("vod_id")
@@ -310,8 +307,10 @@ public class Vod implements Parcelable, Diffable<Vod> {
     }
 
     static String remarkLabel(String remarks) {
+        String rust = RustCore.vodRemarkLabel(remarks);
+        if (rust != null) return rust;
         String value = remarks == null ? "" : remarks.trim();
-        return ZERO_SCORE.matcher(value).matches() ? "" : value;
+        return value.matches("0+(\\.0+)?\\s*分?") ? "" : value;
     }
 
     public int getRemarkVisible() {
@@ -339,10 +338,18 @@ public class Vod implements Parcelable, Diffable<Vod> {
     }
 
     public Vod setFlags() {
+        if (!getFlags().isEmpty()) {
+            for (Flag item : getFlags()) item.setEpisodes(item.getUrls());
+            return this;
+        }
+        com.github.catvod.rust.RustCore.VodFlag[] lines = com.github.catvod.rust.RustCore.vodFlags(getPlayFrom(), getPlayUrl());
+        if (lines != null) {
+            for (com.github.catvod.rust.RustCore.VodFlag line : lines) getFlags().add(Flag.create(line.flag, line.url));
+            return this;
+        }
         String[] playUrls = getPlayUrl().split("\\$\\$\\$");
         String[] playFlags = getPlayFrom().split("\\$\\$\\$");
-        if (!getFlags().isEmpty()) for (Flag item : getFlags()) item.setEpisodes(item.getUrls());
-        else IntStream.range(0, playFlags.length).filter(i -> !playFlags[i].trim().isEmpty() && i < playUrls.length && !TextUtils.isEmpty(playUrls[i])).mapToObj(i -> Flag.create(playFlags[i].trim(), playUrls[i])).forEach(getFlags()::add);
+        IntStream.range(0, playFlags.length).filter(i -> !playFlags[i].trim().isEmpty() && i < playUrls.length && !TextUtils.isEmpty(playUrls[i])).mapToObj(i -> Flag.create(playFlags[i].trim(), playUrls[i])).forEach(getFlags()::add);
         return this;
     }
 

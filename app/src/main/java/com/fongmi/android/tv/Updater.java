@@ -17,6 +17,7 @@ import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.dialog.UpdateDialog;
 import com.fongmi.android.tv.utils.FileUtil;
 import com.fongmi.android.tv.utils.Notify;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.net.NetTrace;
 
 import java.io.*;
@@ -206,9 +207,11 @@ public class Updater implements UpdateListener {
     private void check() {
         try {
             // A process killed by the installer cannot remove its previous verified cache file.
-            File[] expired = App.get().getCacheDir().listFiles((dir, name) -> name.startsWith("ysc-update-") && name.endsWith(".apk"));
-            if (expired != null) for (File item : expired)
-                if (System.currentTimeMillis() - item.lastModified() > 86_400_000L) item.delete();
+            File[] expired = App.get().getCacheDir().listFiles((dir, name) -> UpdateStorage.cacheFile(name));
+            if (expired != null) {
+                long now = System.currentTimeMillis();
+                for (File item : expired) if (UpdateStorage.cacheExpired(now, item.lastModified())) item.delete();
+            }
             checking("正在获取版本信息…");
             GitHubRelease latest = latestRelease();
             if (!UpdateNotice.isNewer(latest.versionName())) {
@@ -396,7 +399,7 @@ public class Updater implements UpdateListener {
         shade.version(manifest.versionName);
         try {
             File directory = App.get().getCacheDir();
-            if (UpdateStorage.availableFor(new File(directory, "ysc-update.apk")) < manifest.size * 2 + 20_000_000L)
+            if (!UpdateStorage.enough(UpdateStorage.availableFor(new File(directory, "ysc-update.apk")), manifest.size))
                 throw new IOException("安装空间不足，请清理空间后重试");
             file = File.createTempFile("ysc-update-" + manifest.versionCode + "-", ".apk", directory);
             transfer = file;
@@ -473,6 +476,8 @@ public class Updater implements UpdateListener {
 
     /** True when a mirror download has run long enough to judge and averages below the GitHub fallback speed. */
     static boolean mirrorTooSlow(long elapsedMs, long bytes) {
+        int rust = RustCore.updateMirrorTooSlow(elapsedMs, bytes);
+        if (rust >= 0) return rust == 1;
         return elapsedMs >= MIRROR_PROBE_MS && bytes * 1000 < MIRROR_MIN_BYTES_PER_SECOND * elapsedMs;
     }
 
@@ -523,6 +528,8 @@ public class Updater implements UpdateListener {
     }
 
     private static long kbps(long bytes, long ms) {
+        long rust = RustCore.updateKbps(bytes, ms);
+        if (rust >= 0) return rust;
         return ms <= 0 ? 0 : bytes * 1000 / 1024 / ms;
     }
 

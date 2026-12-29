@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.player.effect.video;
 
+import com.github.catvod.rust.RustCore;
+
 public final class VideoEffectPreset {
 
     public static final int OFF = 0;
@@ -18,6 +20,8 @@ public final class VideoEffectPreset {
     public static final int CUSTOM = 13;
 
     public static int clamp(int preset) {
+        int rust = RustCore.videoEffectPreset(preset);
+        if (rust != Integer.MIN_VALUE) return rust;
         return Math.clamp(preset, OFF, CUSTOM);
     }
 }

@@ -2,6 +2,7 @@ package com.fongmi.android.tv.diagnostics;
 
 import android.os.Build;
 
+import com.github.catvod.rust.RustCore;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.BuildConfig;
 
@@ -46,6 +47,12 @@ public final class StartupGuard {
         boolean retried;
 
         static State parse(String text) {
+            String rust = RustCore.startupParse(text);
+            if (rust != null) return decode(rust);
+            return fallbackParse(text);
+        }
+
+        private static State fallbackParse(String text) {
             State state = new State();
             String[] parts = text == null ? new String[0] : text.trim().split(" ");
             if (parts.length != 2 && !(parts.length == 3 && "1".equals(parts[2]))) return state;
@@ -56,6 +63,27 @@ public final class StartupGuard {
             } catch (NumberFormatException ignored) {
             }
             return state;
+        }
+
+        private static State decode(String text) {
+            State state = new State();
+            String[] parts = text == null ? new String[0] : text.split(" ");
+            if (parts.length != 2 && parts.length != 3) return state;
+            try {
+                state.deaths = Integer.parseInt(parts[0]);
+            } catch (NumberFormatException ignored) {
+                return new State();
+            }
+            state.armed = "1".equals(parts[1]);
+            state.retried = parts.length == 3;
+            return state;
+        }
+
+        private void adopt(String encoded) {
+            State parsed = decode(encoded);
+            deaths = parsed.deaths;
+            armed = parsed.armed;
+            retried = parsed.retried;
         }
 
         String encode() {
@@ -69,20 +97,34 @@ public final class StartupGuard {
 
         /** The same, when the system says how it ended: an ending asked for is not held against the load. */
         void started(boolean onPurpose) {
+            String rust = RustCore.startupStarted(encode(), onPurpose);
+            if (rust != null) {
+                adopt(rust);
+                return;
+            }
             if (armed && !onPurpose) deaths++;
             armed = false;
         }
 
         boolean paused() {
+            int rust = RustCore.startupPaused(encode());
+            if (rust >= 0) return rust == 1;
             return deaths >= LIMIT;
         }
 
         /** Paused again straight after a load the user asked for: asking once more will most likely end the same way. */
         boolean retryFailed() {
+            int rust = RustCore.startupRetryFailed(encode());
+            if (rust >= 0) return rust == 1;
             return retried && paused();
         }
 
         void loading(boolean automatic) {
+            String rust = RustCore.startupLoading(encode(), automatic);
+            if (rust != null) {
+                adopt(rust);
+                return;
+            }
             if (!automatic) {
                 // Asked for while paused: one death short of the limit, so ending the same way pauses at once.
                 retried = paused();
@@ -92,11 +134,21 @@ public final class StartupGuard {
         }
 
         void disarm() {
+            String rust = RustCore.startupDisarm(encode());
+            if (rust != null) {
+                adopt(rust);
+                return;
+            }
             armed = false;
             retried = false;
         }
 
         void stable() {
+            String rust = RustCore.startupStable();
+            if (rust != null) {
+                adopt(rust);
+                return;
+            }
             deaths = 0;
             armed = false;
             retried = false;
@@ -148,6 +200,8 @@ public final class StartupGuard {
      * (the two clocks are read a moment apart).
      */
     static boolean onPurpose(int reason, long exitAt, long armedAt) {
+        int rust = RustCore.startupOnPurpose(reason, exitAt, armedAt);
+        if (rust >= 0) return rust == 1;
         boolean asked = reason == 8 || reason == 10 || reason == 11 || reason == 15 || reason == 16;
         return asked && armedAt > 0 && exitAt >= armedAt - 1_000;
     }

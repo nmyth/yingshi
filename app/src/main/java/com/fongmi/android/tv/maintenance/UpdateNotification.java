@@ -30,12 +30,12 @@ public final class UpdateNotification {
         shown = percent;
         String text = total > 0 ? String.format(Locale.getDefault(), "%d%%  ·  %.1f MB / %.1f MB", percent, received / 1_000_000.0, total / 1_000_000.0)
                 : String.format(Locale.getDefault(), "%d%%", percent);
-        StatusNotification.progress("正在下载 影视仓 " + version, text, percent, false, percent + "%");
+        StatusNotification.progress("正在下载 影视 " + version, text, percent, false, percent + "%");
     }
 
     public void verifying() {
         shown = -1;
-        StatusNotification.progress("正在校验 影视仓 " + version, "下载完成，正在校验安装包…", 100, true, "校验");
+        StatusNotification.progress("正在校验 影视 " + version, "下载完成，正在校验安装包…", 100, true, "校验");
     }
 
     public void cancel() {

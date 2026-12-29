@@ -2,6 +2,7 @@ package com.fongmi.android.tv.follow;
 
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.Flag;
+import com.github.catvod.rust.RustCore;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -20,6 +21,12 @@ final class FollowEpisodes {
             int unknown = 0;
             for (Episode episode : flag.getEpisodes()) {
                 String name = episode.getName().replaceAll("\\[[^\\]]*]", "").trim();
+                String rust = RustCore.followEpisodeKey(episode.getName(), episode.getUrl(), unknown);
+                if (rust != null) {
+                    if (rust.startsWith("unknown:")) unknown++;
+                    keys.add(rust);
+                    continue;
+                }
                 Matcher number = NUMBER.matcher(name), season = SEASON.matcher(name);
                 if (number.matches()) keys.add("episode:" + Integer.parseInt(number.group(1)));
                 else if (season.matches()) keys.add("season:" + Integer.parseInt(season.group(1)) + ":" + Integer.parseInt(season.group(2)));

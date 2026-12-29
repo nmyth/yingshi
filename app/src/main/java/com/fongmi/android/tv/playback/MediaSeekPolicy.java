@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.playback;
 
 import com.fongmi.android.tv.Constant;
+import com.github.catvod.rust.RustCore;
 
 /**
  * Seek increments used for dedicated media fast-forward/rewind keys.
@@ -21,6 +22,8 @@ public final class MediaSeekPolicy {
     }
 
     public static long intervalMs(long heldMs, int repeatCount) {
+        long rust = RustCore.mediaSeekInterval(heldMs, repeatCount);
+        if (rust > 0) return rust;
         long duration = Math.max(0L, heldMs);
         return repeatCount > 0 || duration >= LONG_PRESS_TIMEOUT_MS
                 ? Constant.INTERVAL_SEEK_LONG

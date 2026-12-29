@@ -2,6 +2,7 @@ package com.fongmi.android.tv.api.compat;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.diagnostics.DiagnosticLog;
+import com.github.catvod.rust.RustCore;
 import android.app.Application;
 import android.os.Handler;
 import android.os.Looper;
@@ -100,8 +101,11 @@ public final class PluginNoticeCompatibility {
     }
 
     static boolean isSilentNotice(String text) {
-        return text != null && (BILI_GUEST.equals(text) || AD_COUNT.matcher(text).matches() || DANMAKU_LOADED.matcher(text).matches()
-                || com.fongmi.android.tv.utils.NoticeFilter.unwanted(text));
+        if (text == null) return false;
+        int rust = RustCore.noticeSilent(text);
+        if (rust >= 0) return rust == 1;
+        return BILI_GUEST.equals(text) || AD_COUNT.matcher(text).matches() || DANMAKU_LOADED.matcher(text).matches()
+                || com.fongmi.android.tv.utils.NoticeFilter.unwanted(text);
     }
 
     private static Field field(Class<?> owner, String name, Class<?> type, int modifiers)

@@ -4,6 +4,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import com.github.catvod.rust.RustCore;
+
 /** Bounded numerical load observations. Never retains requests, media items or exception messages. */
 public final class PlaybackLoadDiagnostics {
 
@@ -63,8 +65,14 @@ public final class PlaybackLoadDiagnostics {
         }
         if (!allow(event, nowMs)) return null;
         // Class names are the only textual error metadata; never call toString/getMessage.
-        String errorType = error == null ? "none" : error.getClass().getSimpleName();
-        if (errorType.isEmpty() || errorType.length() > 80 || !errorType.matches("[A-Za-z0-9_$]+")) errorType = "unknown";
+        String simpleName = error == null ? "" : error.getClass().getSimpleName();
+        String errorType = RustCore.playbackLoadErrorType(error != null, simpleName);
+        if (errorType == null) {
+            errorType = error == null ? "none" : simpleName;
+            if (errorType.isEmpty() || errorType.length() > 80 || !errorType.matches("[A-Za-z0-9_$]+")) errorType = "unknown";
+        }
+        String line = RustCore.playbackLoadLine(taskId, bytesLoaded, durationMs, observedRetry, dataType, trackType, wasCanceled, httpStatus, errorType, logged, suppressed);
+        if (line != null) return line;
         return "taskId=" + (taskId >= 0 ? taskId : -1)
                 + " bytes=" + Math.max(0, bytesLoaded) + " durationMs=" + Math.max(0, durationMs)
                 + " retryCount=" + observedRetry + " dataType=" + dataType + " trackType=" + trackType
@@ -75,6 +83,8 @@ public final class PlaybackLoadDiagnostics {
     /** Bandwidth-meter samples are aggregate network observations, not individual HTTP requests. */
     public String bandwidth(long nowMs, int totalLoadTimeMs, long totalBytesLoaded, long bitrateEstimate) {
         if (!allow(Event.BANDWIDTH, nowMs)) return null;
+        String line = RustCore.playbackBandwidthLine(totalLoadTimeMs, totalBytesLoaded, bitrateEstimate, logged, suppressed);
+        if (line != null) return line;
         return "sampleMs=" + Math.max(0, totalLoadTimeMs) + " bytes=" + Math.max(0, totalBytesLoaded)
                 + " bitrateEstimate=" + (bitrateEstimate >= 0 ? bitrateEstimate : -1) + counters();
     }
@@ -83,6 +93,17 @@ public final class PlaybackLoadDiagnostics {
         if (!active) return false;
         long now = Math.max(0, nowMs);
         long previous = lastLoggedMs[event.ordinal()];
+        int rust = RustCore.playbackLogAllow(active, event == Event.ERROR, logged, ordinaryLogged, previous, now, event.intervalMs);
+        if (rust >= 0) {
+            if (rust == 0) {
+                if (suppressed < Long.MAX_VALUE) suppressed++;
+                return false;
+            }
+            lastLoggedMs[event.ordinal()] = now;
+            logged++;
+            if (event != Event.ERROR) ordinaryLogged++;
+            return true;
+        }
         if (logged >= MAX_EVENTS || (event != Event.ERROR && ordinaryLogged >= MAX_EVENTS - RESERVED_ERROR_EVENTS)
                 || (previous >= 0 && (now < previous || now - previous < event.intervalMs))) {
             if (suppressed < Long.MAX_VALUE) suppressed++;

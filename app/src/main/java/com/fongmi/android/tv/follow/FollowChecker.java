@@ -14,6 +14,7 @@ import com.fongmi.android.tv.utils.BackgroundThreads;
 import com.fongmi.android.tv.utils.BoundedCalls;
 import com.fongmi.android.tv.utils.Task;
 import com.github.catvod.utils.Prefers;
+import com.github.catvod.rust.RustCore;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -157,14 +158,18 @@ public final class FollowChecker {
         for (Keep item : Keep.getVod()) if (item.getCid() == cid) add(titles, item.getKey(), item.getSiteKey(), item.getVodId(), item.getVodName());
         long oldest = System.currentTimeMillis() - RECENT_MS;
         for (History item : History.get()) {
-            if (item.getCreateTime() < oldest || item.getVodName().equals(item.getVodRemarks())) continue;
+            int rust = RustCore.followRecent(item.getCreateTime(), oldest, item.getVodName(), item.getVodRemarks());
+            if (rust == 0) continue;
+            if (rust < 0 && (item.getCreateTime() < oldest || item.getVodName().equals(item.getVodRemarks()))) continue;
             add(titles, item.getKey(), item.getSiteKey(), item.getVodId(), item.getVodName());
         }
         return titles;
     }
 
     private static void add(Map<String, Title> titles, String key, String siteKey, String vodId, String name) {
-        if (VodConfig.get().getSite(siteKey).isEmpty() || vodId.startsWith("msearch:") || vodId.startsWith("push://")) return;
+        int rust = RustCore.followTitleAllowed(!VodConfig.get().getSite(siteKey).isEmpty(), vodId);
+        if (rust == 0) return;
+        if (rust < 0 && (VodConfig.get().getSite(siteKey).isEmpty() || vodId.startsWith("msearch:") || vodId.startsWith("push://"))) return;
         titles.putIfAbsent(key, new Title(siteKey, vodId, name));
     }
 
@@ -179,6 +184,8 @@ public final class FollowChecker {
 
     private static String text(Map<String, Title> titles, List<String> updates) {
         String name = titles.containsKey(updates.get(0)) ? titles.get(updates.get(0)).name() : "";
+        String rust = RustCore.followNotice(updates.size(), name);
+        if (rust != null) return rust;
         return updates.size() == 1 ? "《" + name + "》有更新了" : "《" + name + "》等 " + updates.size() + " 部有更新";
     }
 }

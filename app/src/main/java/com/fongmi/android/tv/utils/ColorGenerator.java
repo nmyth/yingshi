@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.utils;
 
 import com.github.bassaer.library.MDColor;
+import com.github.catvod.rust.RustCore;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -55,10 +56,16 @@ public class ColorGenerator {
     }
 
     public static int get400(String key) {
-        return PALETTE_400.get((key.hashCode() & Integer.MAX_VALUE) % PALETTE_400.size());
+        return PALETTE_400.get(index(key, PALETTE_400.size()));
     }
 
     public static int get700(String key) {
-        return PALETTE_700.get((key.hashCode() & Integer.MAX_VALUE) % PALETTE_700.size());
+        return PALETTE_700.get(index(key, PALETTE_700.size()));
+    }
+
+    private static int index(String key, int size) {
+        int rust = RustCore.colorIndex(key, size);
+        if (rust >= 0) return rust;
+        return (key.hashCode() & Integer.MAX_VALUE) % size;
     }
 }

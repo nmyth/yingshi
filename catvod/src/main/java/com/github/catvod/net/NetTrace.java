@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import com.github.catvod.rust.RustCore;
+
 import okhttp3.Call;
 import okhttp3.EventListener;
 import okhttp3.Protocol;
@@ -59,6 +61,8 @@ public final class NetTrace extends EventListener {
     static String label(String host) {
         if (host == null || host.isEmpty()) return "other";
         String value = host.toLowerCase(Locale.ROOT);
+        String rust = RustCore.netTraceLabel(value);
+        if (rust != null) return rust;
         if (value.startsWith("127.") || value.equals("localhost")) return "local";
         if (value.matches("[0-9.]+") || value.contains(":")) return "ip";
         for (String[] item : HOSTS) if (value.equals(item[0]) || value.endsWith("." + item[0])) return item[1];
@@ -69,8 +73,18 @@ public final class NetTrace extends EventListener {
     public static String reason(Throwable error) {
         if (error == null) return "none";
         String name = error.getClass().getSimpleName();
-        String message = error.getMessage() == null ? "" : error.getMessage().toLowerCase(Locale.ROOT);
-        String keyword = message.contains("unexpected end of stream") ? "eos"
+        String raw = error.getMessage() == null ? "" : error.getMessage();
+        String message = raw.toLowerCase(Locale.ROOT);
+        String keyword = RustCore.netTraceReasonKeyword(message);
+        if (RustCore.NET_TRACE_FALLBACK.equals(keyword)) {
+            keyword = reasonKeyword(message);
+            if (keyword == null) keyword = readable(raw);
+        } else if (keyword == null) keyword = message.isEmpty() ? "" : readable(raw);
+        return keyword.isEmpty() ? name : name + "(" + keyword + ")";
+    }
+
+    private static String reasonKeyword(String message) {
+        return message.contains("unexpected end of stream") ? "eos"
                 : message.contains("timeout") || message.contains("timed out") ? "timeout"
                 : message.contains("canceled") || message.contains("cancelled") ? "canceled"
                 : message.contains("reset") ? "reset"
@@ -79,8 +93,7 @@ public final class NetTrace extends EventListener {
                 : message.contains("unable to resolve") || message.contains("no address") ? "dns"
                 : message.contains("closed") ? "closed"
                 : message.contains("handshake") || message.contains("certificate") ? "tls"
-                : message.isEmpty() ? "" : readable(error.getMessage());
-        return keyword.isEmpty() ? name : name + "(" + keyword + ")";
+                : message.isEmpty() ? "" : null;
     }
 
     /**

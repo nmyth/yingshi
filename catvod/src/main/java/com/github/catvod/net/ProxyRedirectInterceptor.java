@@ -2,6 +2,9 @@ package com.github.catvod.net;
 
 import androidx.annotation.NonNull;
 
+import com.github.catvod.rust.RustCore;
+import com.google.gson.JsonObject;
+
 import java.io.IOException;
 import java.net.ProtocolException;
 
@@ -114,18 +117,37 @@ final class ProxyRedirectInterceptor implements Interceptor {
         if (location == null) return null;
         HttpUrl source = response.request().url();
         HttpUrl target = source.resolve(location);
-        if (target == null || !source.scheme().equals(target.scheme()) && !followSslRedirects) return null;
-        Request.Builder builder = response.request().newBuilder();
+        if (target == null) return null;
         String method = response.request().method();
+        RustCore.RedirectAction action = action(code, method, source, target, followSslRedirects);
+        boolean follow = action != null ? action.follow : source.scheme().equals(target.scheme()) || followSslRedirects;
+        if (!follow) return null;
+        Request.Builder builder = response.request().newBuilder();
         if (!"GET".equals(method) && !"HEAD".equals(method)) {
-            if (redirectsToGet(method, code)) {
+            boolean toGet = action != null ? action.toGet : redirectsToGet(method, code);
+            if (toGet) {
                 builder.method("GET", null).removeHeader("Transfer-Encoding").removeHeader("Content-Length").removeHeader("Content-Type");
             } else {
                 builder.method(method, response.request().body());
             }
         }
-        if (!source.scheme().equals(target.scheme()) || !source.host().equals(target.host()) || source.port() != target.port()) builder.removeHeader("Authorization");
+        boolean dropAuthorization = action != null ? action.dropAuthorization : !source.scheme().equals(target.scheme()) || !source.host().equals(target.host()) || source.port() != target.port();
+        if (dropAuthorization) builder.removeHeader("Authorization");
         return builder.url(target).build();
+    }
+
+    private RustCore.RedirectAction action(int code, String method, HttpUrl source, HttpUrl target, boolean followSslRedirects) {
+        JsonObject input = new JsonObject();
+        input.addProperty("code", code);
+        input.addProperty("method", method);
+        input.addProperty("followSslRedirects", followSslRedirects);
+        input.addProperty("sourceScheme", source.scheme());
+        input.addProperty("sourceHost", source.host());
+        input.addProperty("sourcePort", source.port());
+        input.addProperty("targetScheme", target.scheme());
+        input.addProperty("targetHost", target.host());
+        input.addProperty("targetPort", target.port());
+        return RustCore.redirectAction(input.toString());
     }
 
     private boolean redirectsToGet(String method, int code) {

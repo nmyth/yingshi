@@ -4,16 +4,21 @@ import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.Observer;
@@ -36,12 +41,16 @@ import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.diagnostics.DiagnosticLog;
 import com.fongmi.android.tv.playback.PlaybackIntent;
 import com.fongmi.android.tv.player.PlayerManager;
+import com.fongmi.android.tv.player.hdr.HdrDetector;
+import com.fongmi.android.tv.player.hdr.HdrInfo;
 import com.fongmi.android.tv.player.media.PlaySpec;
+import com.fongmi.android.tv.player.video.BlackBarDetector;
 import com.fongmi.android.tv.service.PlaybackService;
 import com.fongmi.android.tv.setting.DanmakuSetting;
 import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.setting.SubtitleSetting;
 import com.fongmi.android.tv.ui.base.BaseActivity;
+import com.fongmi.android.tv.ui.view.PlaybackInfoOverlay;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.github.catvod.net.NetTrace;
 import com.github.catvod.net.OkHttp;
@@ -75,6 +84,13 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     private boolean stop;
     private boolean lock;
     private boolean wasPlayingBeforeScrub;
+    private final Runnable mShowPlaybackInfo = this::showPlaybackInfo;
+    private final BlackBarDetector mBlackBarDetector = new BlackBarDetector();
+    @Nullable
+    private PlaybackInfoOverlay mPlaybackInfo;
+    private boolean blackBarChecked;
+    private int infoAttempts;
+    private VideoSize videoSize = VideoSize.UNKNOWN;
 
     protected MediaController controller() {
         return mController;
@@ -481,6 +497,96 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         SubtitleSetting.applyStyle(this, playerView.getSubtitleView());
     }
 
+    private void setupPlaybackInfoOverlay() {
+        View video = findViewById(R.id.video);
+        if (!(video instanceof ViewGroup container)) return;
+        mPlaybackInfo = new PlaybackInfoOverlay(this);
+        container.addView(mPlaybackInfo, container.getChildCount(),
+                new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        container.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> positionPlaybackInfo());
+        mPlaybackInfo.post(this::positionPlaybackInfo);
+    }
+
+    private void positionPlaybackInfo() {
+        PlaybackInfoOverlay overlay = mPlaybackInfo;
+        View container = findViewById(R.id.video);
+        if (overlay == null || !(container instanceof ViewGroup group) || !overlay.isShown()) return;
+        View surface = getPlayerView().getVideoSurfaceView();
+        View picture = surface != null ? surface : getPlayerView();
+        Rect pictureRect = boundsIn(group, picture);
+        Rect safeRect = safeBoundsIn(group);
+        overlay.position(pictureRect, safeRect);
+    }
+
+    private static Rect boundsIn(View container, View view) {
+        int[] containerLocation = new int[2];
+        int[] viewLocation = new int[2];
+        container.getLocationInWindow(containerLocation);
+        view.getLocationInWindow(viewLocation);
+        int left = viewLocation[0] - containerLocation[0];
+        int top = viewLocation[1] - containerLocation[1];
+        Rect rect = new Rect(left, top, left + view.getWidth(), top + view.getHeight());
+        if (rect.width() <= 0 || rect.height() <= 0) rect.set(0, 0, container.getWidth(), container.getHeight());
+        return rect;
+    }
+
+    private static Rect safeBoundsIn(View container) {
+        int[] containerLocation = new int[2];
+        container.getLocationInWindow(containerLocation);
+        Rect safe = new Rect(0, 0, container.getWidth(), container.getHeight());
+        WindowInsetsCompat window = ViewCompat.getRootWindowInsets(container);
+        if (window == null) return safe;
+        Insets insets = window.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+        View root = container.getRootView();
+        safe.set(insets.left - containerLocation[0], insets.top - containerLocation[1],
+                root.getWidth() - insets.right - containerLocation[0],
+                root.getHeight() - insets.bottom - containerLocation[1]);
+        if (safe.left > safe.right || safe.top > safe.bottom || !safe.intersect(0, 0, container.getWidth(), container.getHeight())) {
+            safe.set(0, 0, container.getWidth(), container.getHeight());
+        }
+        return safe;
+    }
+
+    private void resetPlaybackInfo() {
+        infoAttempts = 0;
+        blackBarChecked = false;
+        videoSize = VideoSize.UNKNOWN;
+        mBlackBarDetector.cancel();
+        if (mPlaybackInfo != null) mPlaybackInfo.hideNow();
+    }
+
+    private void schedulePlaybackInfo() {
+        if (mPlaybackInfo == null || !isOwner()) return;
+        infoAttempts = 0;
+        App.post(mShowPlaybackInfo, 350);
+    }
+
+    private void showPlaybackInfo() {
+        if (mController == null || mPlaybackInfo == null || !isOwner()) return;
+        boolean ready = mController.getPlaybackState() == Player.STATE_READY;
+        VideoSize size = mController.getVideoSize();
+        if (size.width <= 0 || size.height <= 0) size = videoSize;
+        if (!ready) {
+            if (infoAttempts++ < 8) App.post(mShowPlaybackInfo, 400);
+            return;
+        }
+        HdrInfo info = HdrDetector.detect(mController, size);
+        if (info == null) {
+            if (infoAttempts++ < 8) App.post(mShowPlaybackInfo, 400);
+            return;
+        }
+        infoAttempts = 0;
+        mPlaybackInfo.show(info);
+        positionPlaybackInfo();
+        if (!blackBarChecked) {
+            blackBarChecked = true;
+            View surface = getPlayerView().getVideoSurfaceView();
+            if (surface != null) mBlackBarDetector.detect(surface, aspect -> {
+                if (mPlaybackInfo != null) mPlaybackInfo.setAspect(aspect);
+            });
+        }
+    }
+
     /** The danmaku of this episode could not be loaded, retries included. */
     protected void onDanmakuFailed() {
     }
@@ -582,11 +688,13 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
 
         @Override
         public void onPrepare() {
+            resetPlaybackInfo();
             if (isOwner()) PlaybackActivity.this.onPrepare();
         }
 
         @Override
         public void onTracksChanged() {
+            schedulePlaybackInfo();
             if (isOwner()) PlaybackActivity.this.onTracksChanged();
             if (PlayerSetting.isDebug() && !getPlayerView().isDebugViewVisible()) getPlayerView().toggleDebugView();
         }
@@ -638,12 +746,14 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     protected void initView(Bundle savedInstanceState) {
         super.initView(savedInstanceState);
         configurePlayerView();
+        setupPlaybackInfoOverlay();
         bindPlaybackService();
         addSeekListener();
     }
 
     @Override
     public void onEvents(@NonNull Player player, @NonNull Player.Events events) {
+        if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) resetPlaybackInfo();
         if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_AVAILABLE_COMMANDS_CHANGED)) updateKeyIncrement();
     }
 
@@ -658,11 +768,14 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     @Override
     public void onPlaybackStateChanged(int state) {
         if (isOwner()) onStateChanged(state);
+        if (state == Player.STATE_READY) schedulePlaybackInfo();
     }
 
     @Override
     public void onVideoSizeChanged(@NonNull VideoSize size) {
+        videoSize = size;
         if (isOwner()) onSizeChanged(size);
+        schedulePlaybackInfo();
     }
 
     @Override
@@ -715,6 +828,8 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
 
     @Override
     protected void onDestroy() {
+        App.removeCallbacks(mShowPlaybackInfo);
+        mBlackBarDetector.release();
         clearObservers();
         detachPlayerView();
         super.onDestroy();

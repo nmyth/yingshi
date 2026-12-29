@@ -157,7 +157,7 @@ def missing_addresses(apk, addresses):
 
 
 def release_names(version):
-    return {abi: f"YingShiCang-{version}-tv-{abi}.apk" for abi in ABIS}
+    return {abi: f"yingshi-{version}-tv-{abi}.apk" for abi in ABIS}
 
 
 def manifest_problems(directory, version):

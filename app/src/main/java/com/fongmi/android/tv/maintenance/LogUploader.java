@@ -4,6 +4,7 @@ import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.diagnostics.DeviceId;
 import com.fongmi.android.tv.diagnostics.DiagnosticLog;
 import com.fongmi.android.tv.diagnostics.RingLog;
+import com.github.catvod.rust.RustCore;
 import com.google.gson.Gson;
 import java.io.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -36,6 +37,8 @@ public final class LogUploader {
             this.reason = reason;
         }
         private static String message(int status, String reason) {
+            String rust = RustCore.logRejectedMessage(status, reason);
+            if (rust != null) return rust;
             String detail = "HTTP " + status + (reason.isEmpty() ? "" : " " + reason);
             if (status >= 500) return "日志服务器暂时不可用（" + detail + "），日志已保留，请稍后再试";
             return "日志服务器未接受这批日志（" + detail + "），日志已保留";
@@ -71,8 +74,8 @@ public final class LogUploader {
                     .header("X-Batch-Id", batch.id()).header("X-Content-SHA256", digest)
                     .header("X-App-Version", BuildConfig.VERSION_NAME)
                     .header("X-Log-Encoding", "gzip").header("X-Log-Bytes", String.valueOf(raw));
-            if (deviceInfo != null && deviceInfo.matches("[A-Za-z0-9_-]{1,8000}")) request.header("X-Device-Info", deviceInfo);
-            boolean identified = deviceId != null && deviceId.matches(DeviceId.PATTERN);
+            if (deviceInfo != null && validDeviceInfo(deviceInfo)) request.header("X-Device-Info", deviceInfo);
+            boolean identified = deviceId != null && validDeviceId(deviceId);
             if (identified) request.header("X-Device-Id", deviceId);
             call = MaintenanceHttp.CLIENT.newCall(request.build());
             if (canceled) { call.cancel(); throw new InterruptedIOException("已取消"); }
@@ -81,7 +84,10 @@ public final class LogUploader {
                 if (!response.isSuccessful()) throw new Rejected(response.code(), reason(response));
                 receipt = new Gson().fromJson(MaintenanceHttp.text(response, 8192), Receipt.class);
             } catch (RuntimeException error) { throw new IOException("服务器未返回有效上传回执", error); }
-            if (receipt == null || !receipt.persisted || !batch.id().equals(receipt.batchId)
+            if (receipt == null) throw new IOException("上传尚未确认保存，日志已保留");
+            int confirmed = RustCore.logReceiptValid(receipt.persisted, batch.id(), receipt.batchId,
+                    sent, receipt.bytes, digest, receipt.sha256, receipt.reportId);
+            if (confirmed >= 0 ? confirmed != 1 : !receipt.persisted || !batch.id().equals(receipt.batchId)
                     || receipt.bytes != sent || !digest.equals(receipt.sha256)
                     || receipt.reportId == null || !receipt.reportId.matches("[a-zA-Z0-9-]{1,80}"))
                 throw new IOException("上传尚未确认保存，日志已保留");
@@ -119,11 +125,23 @@ public final class LogUploader {
             okio.BufferedSource source = body.source();
             source.request(512);
             String text = source.getBuffer().clone().readUtf8(Math.min(512, source.getBuffer().size()));
+            String rust = RustCore.logReason(text);
+            if (rust != null) return rust;
             java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\"error\"\\s*:\\s*\"([A-Za-z ]{1,40})\"").matcher(text);
             return matcher.find() ? matcher.group(1).trim() : "";
         } catch (Exception unreadable) {
             return "";
         }
+    }
+
+    private static boolean validDeviceInfo(String value) {
+        int rust = RustCore.logDeviceInfoValid(value);
+        return rust >= 0 ? rust == 1 : value.matches("[A-Za-z0-9_-]{1,8000}");
+    }
+
+    private static boolean validDeviceId(String value) {
+        int rust = RustCore.logDeviceIdValid(value);
+        return rust >= 0 ? rust == 1 : value.matches(DeviceId.PATTERN);
     }
 
     private static String outcome(IOException error) {

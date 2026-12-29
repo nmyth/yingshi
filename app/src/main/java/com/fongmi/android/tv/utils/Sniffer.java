@@ -9,6 +9,7 @@ import android.text.style.ClickableSpan;
 import com.fongmi.android.tv.api.config.RuleConfig;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Rule;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Json;
 import com.github.catvod.utils.Trans;
 
@@ -41,6 +42,8 @@ public class Sniffer {
         for (String exclude : rule.getExclude()) if (pattern(exclude).matcher(url).find()) return false;
         for (String regex : rule.getRegex()) if (url.contains(regex)) return true;
         for (String regex : rule.getRegex()) if (pattern(regex).matcher(url).find()) return true;
+        int rust = RustCore.snifferDefaultVideo(url);
+        if (rust >= 0) return rust == 1;
         if (url.contains("url=http") || url.contains("v=http") || url.contains(".html")) return false;
         return SNIFFER.matcher(url).find();
     }

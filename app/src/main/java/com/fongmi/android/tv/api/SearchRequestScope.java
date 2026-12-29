@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.api;
 
 import com.fongmi.android.tv.Constant;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.net.OkHttp;
 
 import java.io.IOException;
@@ -29,7 +30,9 @@ public final class SearchRequestScope implements AutoCloseable {
 
     private SearchRequestScope(Supplier<OkHttpClient> client, long budgetMillis) {
         this.client = client;
-        deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(1, Math.min(Constant.TIMEOUT_SEARCH, budgetMillis)));
+        long bounded = RustCore.searchScopeBudget(Constant.TIMEOUT_SEARCH, budgetMillis);
+        if (bounded < 0) bounded = Math.max(1, Math.min(Constant.TIMEOUT_SEARCH, budgetMillis));
+        deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(bounded);
     }
 
     public void checkCancellation() throws InterruptedIOException {
@@ -38,9 +41,15 @@ public final class SearchRequestScope implements AutoCloseable {
 
     public long remainingMillis() throws InterruptedIOException {
         checkCancellation();
-        long remaining = deadline - System.nanoTime();
-        if (remaining <= 0) throw new InterruptedIOException("Search deadline exceeded");
-        return Math.max(1, TimeUnit.NANOSECONDS.toMillis(remaining));
+        long now = System.nanoTime();
+        long millis = RustCore.searchScopeRemaining(deadline, now);
+        if (millis < 0) {
+            long remaining = deadline - now;
+            if (remaining <= 0) throw new InterruptedIOException("Search deadline exceeded");
+            return Math.max(1, TimeUnit.NANOSECONDS.toMillis(remaining));
+        }
+        if (millis == 0) throw new InterruptedIOException("Search deadline exceeded");
+        return millis;
     }
 
     public String execute(Request request) throws IOException { return execute(request, Long.MAX_VALUE); }

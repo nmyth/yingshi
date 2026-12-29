@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.search;
 
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Trans;
 
 import java.text.Normalizer;
@@ -102,6 +103,8 @@ public final class SearchResultRanker {
         }
 
         private static int longestOverlap(String candidate, String query) {
+            int rust = RustCore.searchLongestOverlap(candidate, query);
+            if (rust >= 0) return rust;
             int candidateLength = Math.min(OVERLAP_LIMIT, candidate.length());
             int queryLength = Math.min(OVERLAP_LIMIT, query.length());
             int[] lengths = new int[queryLength + 1];
@@ -136,6 +139,8 @@ public final class SearchResultRanker {
 
         /** Unknown years are still usable; explicitly different works must not replace a home card. */
         public boolean accepts(int score) {
+            int rust = RustCore.searchAccepts(score);
+            if (rust >= 0) return rust == 1;
             return score < 30 && score % 10 != 2;
         }
     }
@@ -155,6 +160,8 @@ public final class SearchResultRanker {
 
     private static String withoutDecorations(String value, String target) {
         String source = withoutQuality(value);
+        String rust = RustCore.searchStripDecorations(source, target, normalizeTitle(source));
+        if (rust != null) return rust;
         Matcher years = DECORATED_YEAR.matcher(source);
         StringBuffer stripped = new StringBuffer();
         while (years.find()) years.appendReplacement(stripped, Matcher.quoteReplacement(
@@ -164,11 +171,15 @@ public final class SearchResultRanker {
     }
 
     private static String withoutQuality(String value) {
+        String rust = RustCore.searchWithoutQuality(value == null ? "" : value);
+        if (rust != null) return rust;
         return QUALITY.matcher(Normalizer.normalize(value == null ? "" : value, Normalizer.Form.NFKC)).replaceAll("");
     }
 
     private static String decoratedYear(String value, String target) {
         String source = withoutQuality(value);
+        String rust = RustCore.searchDecoratedYear(source, target, normalizeTitle(source));
+        if (rust != null) return rust;
         Matcher years = DECORATED_YEAR.matcher(source);
         while (years.find()) if (isYearDecoration(source, years, target)) return years.group(1);
         return "";
@@ -186,6 +197,8 @@ public final class SearchResultRanker {
     }
 
     private static int rank(String candidate, String target) {
+        int rust = RustCore.searchRank(candidate, target);
+        if (rust >= 0) return rust;
         if (candidate.isEmpty() || target.isEmpty()) return 3;
         if (candidate.equals(target)) return 0;
         // A shorter prefix (e.g. first season) does not identify the requested sequel.
@@ -236,6 +249,8 @@ public final class SearchResultRanker {
     }
 
     private static int seasonNumber(String value) {
+        int rust = RustCore.searchSeasonNumber(value);
+        if (rust != -2) return rust;
         if (value.matches("[0-9]+")) {
             try { return Integer.parseInt(value); }
             catch (NumberFormatException ignored) { return -1; }

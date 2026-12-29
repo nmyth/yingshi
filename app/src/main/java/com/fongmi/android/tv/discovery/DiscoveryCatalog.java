@@ -1,6 +1,8 @@
 package com.fongmi.android.tv.discovery;
 
+import com.github.catvod.rust.RustCore;
 import com.fongmi.android.tv.bean.Vod;
+import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -21,6 +23,7 @@ import java.util.Set;
 /** Shared discovery controls and the nonadult home/hot/ranking provider catalog. */
 public final class DiscoveryCatalog {
     public static final int PAGE_SIZE = 20;
+    private static final Gson GSON = new Gson();
     private static final String API = "https://m.douban.com/rexxar/api/v2/";
     private static final Map<String, String> HEADERS = Map.of(
             "User-Agent", "Mozilla/5.0",
@@ -49,6 +52,26 @@ public final class DiscoveryCatalog {
         return tab >= 0 && tab < GROUPS.size() ? GROUPS.get(tab) : Collections.emptyList();
     }
 
+    static String groupsJson(int tab) {
+        JsonObject root = new JsonObject();
+        root.addProperty("tab", tab);
+        JsonArray array = new JsonArray();
+        for (Group group : groups(tab)) {
+            JsonObject node = new JsonObject();
+            node.addProperty("key", group.key);
+            JsonArray options = new JsonArray();
+            for (Option option : group.options) {
+                JsonObject value = new JsonObject();
+                value.addProperty("value", option.value);
+                options.add(value);
+            }
+            node.add("options", options);
+            array.add(node);
+        }
+        root.add("groups", array);
+        return root.toString();
+    }
+
     /** Values are validated against this tab's options when restoring saved settings. */
     public static final class State {
         public final int tab;
@@ -56,12 +79,22 @@ public final class DiscoveryCatalog {
 
         public State(int tab) {
             this.tab = tab;
-            for (Group group : groups(tab)) values.put(group.key, group.options.get(0).value);
+            String rust = RustCore.discoveryStateNew(groupsJson(tab));
+            if (rust == null || !applyValues(rust))
+                for (Group group : groups(tab)) values.put(group.key, group.options.get(0).value);
         }
 
         public String value(String key) { return values.getOrDefault(key, ""); }
 
         public boolean select(String key, String value) {
+            String rust = RustCore.discoveryStateSelect(groupsJson(tab), valuesJson(), key, value);
+            if (rust != null) try {
+                JsonObject result = JsonParser.parseString(rust).getAsJsonObject();
+                boolean changed = result.get("changed").getAsBoolean();
+                if (changed) applyValues(result.get("values").toString());
+                return changed;
+            } catch (RuntimeException ignored) {
+            }
             Group group = groups(tab).stream().filter(item -> item.key.equals(key)).findFirst().orElse(null);
             if (group == null || !group.contains(value)) return false;
             Map<String, String> previous = new LinkedHashMap<>(values);
@@ -80,6 +113,8 @@ public final class DiscoveryCatalog {
         }
 
         public String serialize() {
+            String rust = RustCore.discoveryStateSerialize(valuesJson());
+            if (rust != null) return rust;
             JsonObject object = new JsonObject();
             // Adult content is an explicit choice for this visit, never a saved preference.
             values.forEach((key, value) -> { if (!key.equals("content")) object.addProperty(key, value); });
@@ -94,6 +129,8 @@ public final class DiscoveryCatalog {
         }
 
         public void restore(String json) {
+            String rust = RustCore.discoveryStateRestore(groupsJson(tab), valuesJson(), json);
+            if (rust != null && applyValues(rust)) return;
             if (values.containsKey("content")) values.put("content", "");
             if (json == null || json.isEmpty()) return;
             try {
@@ -114,6 +151,29 @@ public final class DiscoveryCatalog {
                 }
             } catch (RuntimeException ignored) { /* Keep valid defaults after damaged preferences. */ }
         }
+
+        private String valuesJson() {
+            JsonObject object = new JsonObject();
+            values.forEach(object::addProperty);
+            return object.toString();
+        }
+
+        private boolean applyValues(String json) {
+            try {
+                JsonObject object = JsonParser.parseString(json).getAsJsonObject();
+                LinkedHashMap<String, String> restored = new LinkedHashMap<>();
+                for (var entry : object.entrySet()) {
+                    JsonElement value = entry.getValue();
+                    if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) continue;
+                    restored.put(entry.getKey(), value.getAsString());
+                }
+                values.clear();
+                values.putAll(restored);
+                return true;
+            } catch (RuntimeException invalid) {
+                return false;
+            }
+        }
     }
 
     public static final class Request {
@@ -130,8 +190,16 @@ public final class DiscoveryCatalog {
         }
         /** The web endpoint while it answers; its fallback for a while after Douban refused it. */
         public Request effective() {
-            return fallback != null && System.nanoTime() - webBlockedUntil < 0 ? fallback : this;
+            long now = System.nanoTime();
+            int rust = RustCore.discoveryCatalogFallback(fallback != null, now, webBlockedUntil);
+            if (rust >= 0) return rust == 1 ? fallback : this;
+            return fallback != null && now - webBlockedUntil < 0 ? fallback : this;
         }
+    }
+    private static final class PlannedRequest {
+        public String url;
+        public int start, pageSize;
+        public PlannedRequest fallback;
     }
 
     private static final long WEB_BLOCK_NANOS = java.util.concurrent.TimeUnit.MINUTES.toNanos(10);
@@ -139,14 +207,39 @@ public final class DiscoveryCatalog {
 
     /** Douban rate-limits movie.douban.com/j/search_subjects per IP; refusals mean "use the mobile API". */
     public static boolean refused(int code) {
+        int rust = RustCore.discoveryCatalogRefused(code);
+        if (rust >= 0) return rust == 1;
         return code == 403 || code == 418 || code == 429;
     }
 
     public static void webRefused() {
-        webBlockedUntil = System.nanoTime() + WEB_BLOCK_NANOS;
+        long now = System.nanoTime();
+        long until = RustCore.discoveryCatalogBlockedUntil(now);
+        webBlockedUntil = until >= 0 ? until : now + WEB_BLOCK_NANOS;
     }
 
     public static List<Request> requests(State state, int page) {
+        if (state == null) return List.of();
+        String json = RustCore.discoveryCatalogRequests(stateObject(state).toString(), page);
+        if (json != null) {
+            try {
+                PlannedRequest[] planned = GSON.fromJson(json, PlannedRequest[].class);
+                if (planned != null) {
+                    List<Request> result = new ArrayList<>(planned.length);
+                    for (PlannedRequest request : planned) if (request != null) result.add(fromPlan(request));
+                    return List.copyOf(result);
+                }
+            } catch (RuntimeException ignored) { /* Use the Java request builder below. */ }
+        }
+        return requestsJava(state, page);
+    }
+
+    private static Request fromPlan(PlannedRequest planned) {
+        return new Request(planned.url, planned.start,
+                planned.fallback == null ? null : fromPlan(planned.fallback));
+    }
+
+    private static List<Request> requestsJava(State state, int page) {
         int start = Math.max(0, page) * PAGE_SIZE;
         return switch (state.tab) {
             case 0 -> List.of(search("movie", "热门", "recommend", start), search("tv", "热门", "recommend", start));
@@ -157,6 +250,15 @@ public final class DiscoveryCatalog {
             case 6, 7 -> List.of(new Request(API + "subject_collection/" + state.value("rank") + "/items?start=" + start + "&count=" + PAGE_SIZE, start));
             default -> Collections.emptyList();
         };
+    }
+
+    private static JsonObject stateObject(State state) {
+        JsonObject values = new JsonObject();
+        for (Group group : groups(state.tab)) values.addProperty(group.key, state.value(group.key));
+        JsonObject object = new JsonObject();
+        object.addProperty("tab", state.tab);
+        object.add("values", values);
+        return object;
     }
 
     private static Request search(String type, String tag, String sort, int start) {
@@ -222,12 +324,57 @@ public final class DiscoveryCatalog {
             this.rawIds = List.copyOf(rawIds);
         }
         public boolean hasMore(Request request) {
+            int rust = RustCore.discoveryHasMore(total, rawCount, request.start, request.pageSize);
+            if (rust >= 0) return rust == 1;
             return rawCount > 0 && (total >= 0 ? request.start + rawCount < total : rawCount >= request.pageSize);
         }
     }
 
     /** Accepts legacy search responses and the current official recommendation/chart response shapes. */
     public static Page parse(String body) {
+        String rust = RustCore.discoveryParse(body);
+        if (rust != null) try {
+            JsonObject page = JsonParser.parseString(rust).getAsJsonObject();
+            List<Entry> entries = new ArrayList<>();
+            for (JsonElement element : page.getAsJsonArray("entries")) {
+                JsonObject node = element.getAsJsonObject();
+                entries.add(new Entry(text(node, "id"), text(node, "title"), text(node, "cover"),
+                        text(node, "score"), text(node, "remarks"), text(node, "year")));
+            }
+            List<String> rawIds = new ArrayList<>();
+            for (JsonElement element : page.getAsJsonArray("rawIds"))
+                rawIds.add(element.isJsonPrimitive() ? element.getAsString() : "");
+            if (rawIds.stream().anyMatch(String::isEmpty)) fillRawHashes(body, rawIds);
+            return new Page(entries, page.get("total").getAsInt(), page.get("rawCount").getAsInt(), rawIds);
+        } catch (RuntimeException ignored) { /* Use the Java parser below. */ }
+        return parseJava(body);
+    }
+
+    private static void fillRawHashes(String body, List<String> rawIds) {
+        JsonArray array = arrayOf(JsonParser.parseString(body));
+        if (array == null || array.size() != rawIds.size()) return;
+        for (int index = 0; index < array.size(); index++) {
+            if (!rawIds.get(index).isEmpty()) continue;
+            JsonElement element = array.get(index), raw = element;
+            if (raw.isJsonObject() && raw.getAsJsonObject().has("subject")) raw = raw.getAsJsonObject().get("subject");
+            String id = raw != null && raw.isJsonObject() ? text(raw.getAsJsonObject(), "id") : "";
+            if (id.isEmpty()) rawIds.set(index, "raw:" + element.toString().hashCode());
+        }
+    }
+
+    private static JsonArray arrayOf(JsonElement root) {
+        if (root == null) return null;
+        if (root.isJsonArray()) return root.getAsJsonArray();
+        if (!root.isJsonObject()) return null;
+        JsonObject object = root.getAsJsonObject();
+        for (String name : List.of("subjects", "items", "subject_collection_items", "data")) {
+            JsonElement value = object.get(name);
+            if (value != null && value.isJsonArray()) return value.getAsJsonArray();
+        }
+        return null;
+    }
+
+    private static Page parseJava(String body) {
         JsonElement root;
         try { root = JsonParser.parseString(body); }
         catch (RuntimeException error) { throw new IllegalArgumentException("Invalid discovery response", error); }

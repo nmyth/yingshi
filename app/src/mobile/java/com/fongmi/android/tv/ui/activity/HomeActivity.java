@@ -25,6 +25,7 @@ import com.fongmi.android.tv.api.config.WallConfig;
 import com.fongmi.android.tv.bean.Config;
 import com.fongmi.android.tv.databinding.ActivityHomeBinding;
 import com.fongmi.android.tv.db.BackupManager;
+import com.fongmi.android.tv.db.LegacyMigration;
 import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.event.ServerEvent;
@@ -83,6 +84,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         PermissionUtil.requestNotify(this);
         initFragment(savedInstanceState);
         Updater.create().start(this);
+        migrateLegacy();
         initConfig();
     }
 
@@ -127,6 +129,20 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         VodConfig.get().init().load(getCallback());
         LiveConfig.get().init().load();
         WallConfig.get().init();
+    }
+
+    private void migrateLegacy() {
+        int count = LegacyMigration.importNow();
+        if (count > 0) {
+            Notify.show("已迁移旧版数据：" + count + " 个配置");
+            return;
+        }
+        LegacyMigration.requestPermissionOnce(this, () -> {
+            if (LegacyMigration.importNow() > 0) {
+                Notify.show("已迁移旧版数据");
+                VodConfig.get().init().load(getCallback());
+            }
+        });
     }
 
     private Callback getCallback() {

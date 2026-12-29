@@ -3,6 +3,7 @@ package com.fongmi.android.tv.player.mpv;
 import androidx.media3.common.MimeTypes;
 
 import com.fongmi.android.tv.player.engine.HlsFormatPolicy;
+import com.github.catvod.rust.RustCore;
 
 /**
  * A generic I/O failure is not evidence that a media URL contains an HLS manifest. FFmpeg saying so is: probing a
@@ -26,6 +27,16 @@ final class MpvHlsRecovery {
 
     /** MPV's log thread. Returns true for FFmpeg's refusal of an HLS playlist. */
     boolean onLog(int level, String text) {
+        int rust = RustCore.mpvHlsProbeRefusal(level, text);
+        if (rust >= 0) {
+            if (rust == 0) return false;
+            refused = true;
+            return true;
+        }
+        return onLogJava(level, text);
+    }
+
+    private boolean onLogJava(int level, String text) {
         if (text == null || level > MPV_LOG_LEVEL_ERROR || !text.contains(PROBE_REFUSAL)) return false;
         refused = true;
         return true;
@@ -37,6 +48,16 @@ final class MpvHlsRecovery {
     }
 
     boolean allow(String format, String url) {
+        int rust = RustCore.mpvHlsRetryAllowed(format, url, attempted, refused);
+        if (rust >= 0) {
+            if (rust == 0) return false;
+            attempted = true;
+            return true;
+        }
+        return allowJava(format, url);
+    }
+
+    private boolean allowJava(String format, String url) {
         // MediaItem normalizes this MIME case-insensitively already. Repeating the
         // same HLS load cannot repair a transport/authentication failure.
         if (attempted || MimeTypes.APPLICATION_M3U8.equalsIgnoreCase(format)) return false;

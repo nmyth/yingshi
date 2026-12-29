@@ -584,6 +584,8 @@ public class SiteApi {
     }
 
     static String apiLabel(String api) {
+        String label = com.github.catvod.rust.RustCore.pluginApiLabel(api);
+        if (label != null) return label;
         if (api == null || api.isEmpty()) return "none";
         if (api.startsWith("csp_")) return api;
         if (api.contains(".js")) return "js";

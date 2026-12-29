@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.playback.vod;
 
+import com.github.catvod.rust.RustCore;
+
 /** Keeps the user selected opening/ending skips inside a playable interval. */
 public final class VodSkipPolicy {
 
@@ -12,6 +14,8 @@ public final class VodSkipPolicy {
     }
 
     public static Window normalize(long openingMs, long endingMs, long durationMs) {
+        RustCore.SkipWindow rust = RustCore.skipNormalize(openingMs, endingMs, durationMs);
+        if (rust != null) return new Window(rust.openingMs, rust.endingMs);
         long opening = Math.max(0, openingMs);
         long ending = Math.max(0, endingMs);
         if (durationMs <= 0) return new Window(opening, ending);
@@ -30,6 +34,8 @@ public final class VodSkipPolicy {
     }
 
     public static long startPosition(long positionMs, long openingMs, long endingMs, long durationMs) {
+        long rust = RustCore.skipStart(positionMs, openingMs, endingMs, durationMs);
+        if (rust >= 0) return rust;
         Window window = normalize(openingMs, endingMs, durationMs);
         long position = Math.max(0, positionMs);
         if (durationMs <= 0) return Math.max(position, window.openingMs());
@@ -39,6 +45,8 @@ public final class VodSkipPolicy {
     }
 
     public static boolean shouldAdvance(long positionMs, long durationMs, long openingMs, long endingMs) {
+        int rust = RustCore.skipAdvance(positionMs, durationMs, openingMs, endingMs);
+        if (rust >= 0) return rust == 1;
         if (durationMs <= 0 || positionMs < 0) return false;
         Window window = normalize(openingMs, endingMs, durationMs);
         return window.endingMs() > 0 && positionMs >= durationMs - window.endingMs();

@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.api.loader;
 
+import com.github.catvod.rust.RustCore;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -17,7 +19,7 @@ import java.util.zip.ZipFile;
 public final class JarArtifact {
     public interface Fetcher { void fetch(File destination) throws IOException; }
     public interface Loader { void load(File file); }
-    private static final long TTL_MS = 24 * 60 * 60 * 1000L;
+    private static final long TTL_MS = RustCore.jarVerifiedKeepMs();
 
     private JarArtifact() {}
 
@@ -94,7 +96,9 @@ public final class JarArtifact {
         boolean dex;
         try (var input = Files.newInputStream(file.toPath())) {
             byte[] header = new byte[8];
-            dex = input.read(header) == 8 && header[0] == 'd' && header[1] == 'e' && header[2] == 'x'
+            int count = input.read(header);
+            int rust = count == 8 ? RustCore.dexHeader(header) : -1;
+            dex = rust >= 0 ? rust == 1 : count == 8 && header[0] == 'd' && header[1] == 'e' && header[2] == 'x'
                     && header[3] == '\n' && header[7] == 0;
         }
         if (!dex) {
@@ -127,8 +131,11 @@ public final class JarArtifact {
     private static boolean verified(File marker, File target, String identity, long now) {
         try {
             String[] record = Files.readString(marker.toPath()).split("\n", 3);
-            long age = now - Long.parseLong(record[0]);
-            return age >= 0 && age < TTL_MS && identity.equals(record[2]) && record[1].equals(hash(target, "SHA-256"));
+            long storedAt = Long.parseLong(record[0]);
+            long age = now - storedAt;
+            int rust = RustCore.pluginCacheFresh(storedAt, now, TTL_MS);
+            if (rust >= 0 ? rust != 1 : age < 0 || age >= TTL_MS) return false;
+            return identity.equals(record[2]) && record[1].equals(hash(target, "SHA-256"));
         } catch (CancellationException e) { throw e; }
         catch (IOException | RuntimeException e) { return false; }
     }

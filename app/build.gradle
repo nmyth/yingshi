@@ -22,7 +22,7 @@ android {
     compileSdk libs.versions.compileSdk.get().toInteger()
 
     defaultConfig {
-        applicationId "com.yingshicang.player"
+        applicationId "com.yingshi.player"
         minSdk libs.versions.minSdk.get().toInteger()
         targetSdk libs.versions.targetSdk.get().toInteger()
         // Publisher GitHub Releases: check, download, verify and install.

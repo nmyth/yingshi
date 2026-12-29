@@ -9,8 +9,10 @@ import com.fongmi.android.tv.resource.ResourceHealth;
 import com.fongmi.android.tv.resource.SourceBench;
 import com.fongmi.android.tv.resource.SourceIdentity;
 import com.fongmi.android.tv.utils.Task;
+import com.github.catvod.rust.RustCore;
 import com.google.common.util.concurrent.FluentFuture;
 import com.google.common.util.concurrent.MoreExecutors;
+import com.google.gson.Gson;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -19,6 +21,7 @@ import java.util.stream.Collectors;
 
 /** Bounded parallel dispatch: a few slow sources must not occupy the entire first wave. */
 final class ViewModelSearchRunner {
+    private static final Gson GSON = new Gson();
     // One bounded retry is enough for an intermittent transport failure. Parser,
     // schema and authentication failures are deterministic and only add latency
     // when retried, which was the main cause of the long tail on real sources.
@@ -178,6 +181,20 @@ final class ViewModelSearchRunner {
     private void closeRound(String outcome) {
         if (!roundOpen) return;
         roundOpen = false;
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("outcome", outcome);
+        input.put("completed", completed);
+        input.put("total", total);
+        input.put("hits", hits);
+        input.put("failed", failed);
+        input.put("missing", leftOut);
+        input.put("ms", (System.nanoTime() - roundStart) / 1_000_000);
+        input.put("errors", errors);
+        String rust = RustCore.searchRound(GSON.toJson(input));
+        if (rust != null) {
+            roundLog.accept(rust);
+            return;
+        }
         StringBuilder line = new StringBuilder("outcome=").append(outcome).append(" asked=").append(completed).append('/').append(total)
                 .append(" hits=").append(hits).append(" failed=").append(failed).append(" missing=").append(leftOut)
                 .append(" ms=").append((System.nanoTime() - roundStart) / 1_000_000);
@@ -342,11 +359,10 @@ final class ViewModelSearchRunner {
                 // A real transport timeout (for example SocketTimeoutException
                 // with "timeout") remains retryable below.
                 if (current instanceof java.util.concurrent.TimeoutException
-                        && message != null
-                        && message.toLowerCase(java.util.Locale.ROOT).startsWith("timed out")) return false;
+                        && isDeadlineMessage(message)) return false;
                 // Keep genuine timeout-shaped transport failures retryable,
                 // while unknown/empty timeout messages remain terminal.
-                if (message != null && message.toLowerCase(java.util.Locale.ROOT).contains("timeout")) return true;
+                if (isTimeoutMessage(message)) return true;
                 if (current instanceof java.net.SocketTimeoutException) return true;
                 continue;
             }
@@ -378,12 +394,7 @@ final class ViewModelSearchRunner {
                     || current instanceof java.security.cert.CertPathValidatorException) return false;
             String message = current.getMessage();
             if (message == null) continue;
-            String lower = message.toLowerCase(java.util.Locale.ROOT);
-            if (lower.contains("certificate") || lower.contains("hostname")
-                    || lower.contains("peer not authenticated") || lower.contains("trust anchor")
-                    || lower.contains("pkix") || lower.contains("unable to find valid certification path")
-                    || lower.contains("certificate_unknown") || lower.contains("bad_certificate")
-                    || lower.contains("pin")) return false;
+            if (isTlsTerminalMessage(message)) return false;
         }
         return true;
     }
@@ -391,9 +402,38 @@ final class ViewModelSearchRunner {
     private static boolean isExplicitSearchStop(Throwable error) {
         String message = error.getMessage();
         if (message == null) return false;
+        int rust = RustCore.searchFailureExplicitStop(message);
+        if (rust >= 0) return rust == 1;
         String lower = message.toLowerCase(java.util.Locale.ROOT);
         return lower.contains("deadline") || lower.contains("cancel") || message.contains("取消");
     }
+
+    private static boolean isDeadlineMessage(String message) {
+        if (message == null) return false;
+        int rust = RustCore.searchFailureDeadline(message);
+        if (rust >= 0) return rust == 1;
+        return message.toLowerCase(java.util.Locale.ROOT).startsWith("timed out");
+    }
+
+    private static boolean isTimeoutMessage(String message) {
+        if (message == null) return false;
+        int rust = RustCore.searchFailureTimeout(message);
+        if (rust >= 0) return rust == 1;
+        return message.toLowerCase(java.util.Locale.ROOT).contains("timeout");
+    }
+
+    private static boolean isTlsTerminalMessage(String message) {
+        if (message == null) return false;
+        int rust = RustCore.searchFailureTlsTerminal(message);
+        if (rust >= 0) return rust == 1;
+        String lower = message.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("certificate") || lower.contains("hostname")
+                || lower.contains("peer not authenticated") || lower.contains("trust anchor")
+                || lower.contains("pkix") || lower.contains("unable to find valid certification path")
+                || lower.contains("certificate_unknown") || lower.contains("bad_certificate")
+                || lower.contains("pin");
+    }
+
     private synchronized void retry(int current, BiFunction<Site, Integer, Callable<Result>> factory,
                                     Consumer<Result> results, Attempt previous) {
         if (epoch.get() != current) return;
@@ -402,6 +442,11 @@ final class ViewModelSearchRunner {
         dispatch(current, factory, results);
     }
     private void report() {
+        String rust = RustCore.searchStatus(completed, total, hits, failed, lastError);
+        if (rust != null) {
+            status.accept(rust);
+            return;
+        }
         if(total==0){status.accept("没有启用的搜索源");return;}
         status.accept((completed==total ? "搜索完成" : "搜索中")+" "+completed+"/"+total+" · "+hits+" 个有效结果 · "+failed+" 个失败"
                 +(lastError.isEmpty()?"":" · "+lastError));

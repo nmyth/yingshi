@@ -10,6 +10,7 @@ import androidx.media3.ui.CaptionStyleCompat;
 import androidx.media3.ui.SubtitleView;
 
 import com.fongmi.android.tv.api.config.VodConfig;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Prefers;
 
 public class SubtitleSetting {
@@ -74,11 +75,14 @@ public class SubtitleSetting {
 
     public static int getStyleSource() {
         int legacy = Prefers.getBoolean("caption") ? STYLE_SOURCE_SYSTEM : STYLE_SOURCE_ORIGINAL;
-        return Math.clamp(Prefers.getInt("subtitle_style_source", legacy), STYLE_SOURCE_ORIGINAL, STYLE_SOURCE_CUSTOM);
+        int raw = Prefers.getInt("subtitle_style_source", legacy);
+        int rust = RustCore.subtitleStyleSource(raw);
+        return rust >= 0 ? rust : Math.clamp(raw, STYLE_SOURCE_ORIGINAL, STYLE_SOURCE_CUSTOM);
     }
 
     public static void putStyleSource(int source) {
-        Prefers.put("subtitle_style_source", Math.clamp(source, STYLE_SOURCE_ORIGINAL, STYLE_SOURCE_CUSTOM));
+        int rust = RustCore.subtitleStyleSource(source);
+        Prefers.put("subtitle_style_source", rust >= 0 ? rust : Math.clamp(source, STYLE_SOURCE_ORIGINAL, STYLE_SOURCE_CUSTOM));
     }
 
     public static boolean isSystemStyle() {
@@ -92,7 +96,9 @@ public class SubtitleSetting {
     public static float getScale() {
         float textSize = Prefers.getFloat("subtitle_text_size");
         float legacy = textSize == 0 ? DEFAULT_SCALE : textSize / SubtitleView.DEFAULT_TEXT_SIZE_FRACTION;
-        return Math.clamp(Prefers.getFloat("subtitle_scale", legacy), MIN_SCALE, MAX_SCALE);
+        float raw = Prefers.getFloat("subtitle_scale", legacy);
+        float rust = RustCore.subtitleScale(raw);
+        return !Float.isNaN(rust) ? rust : Math.clamp(raw, MIN_SCALE, MAX_SCALE);
     }
 
     public static float getScale(Context context) {
@@ -108,17 +114,21 @@ public class SubtitleSetting {
     }
 
     public static void putScale(float value) {
-        Prefers.put("subtitle_scale", Math.clamp(value, MIN_SCALE, MAX_SCALE));
+        float rust = RustCore.subtitleScale(value);
+        Prefers.put("subtitle_scale", !Float.isNaN(rust) ? rust : Math.clamp(value, MIN_SCALE, MAX_SCALE));
     }
 
     public static float getPosition() {
-        float value = Prefers.getFloat("subtitle_position", DEFAULT_POSITION);
+        float raw = Prefers.getFloat("subtitle_position", DEFAULT_POSITION);
+        float rust = RustCore.subtitlePosition(raw);
+        if (!Float.isNaN(rust)) return rust;
+        float value = raw;
         if (value != 0 && Math.abs(value) < 0.5f) value *= 100.0f;
         return Math.clamp(value, MIN_POSITION, MAX_POSITION);
     }
 
     public static void putPosition(float value) {
-        Prefers.put("subtitle_position", Math.clamp(value, MIN_POSITION, MAX_POSITION));
+        Prefers.put("subtitle_position", clampPosition(value));
     }
 
     public static int getTextBaseColor() {
@@ -162,11 +172,11 @@ public class SubtitleSetting {
     }
 
     public static int getEdgeType() {
-        return Math.clamp(Prefers.getInt("subtitle_edge_type", DEFAULT_EDGE_TYPE), CaptionStyleCompat.EDGE_TYPE_NONE, CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW);
+        return clampEdgeType(Prefers.getInt("subtitle_edge_type", DEFAULT_EDGE_TYPE));
     }
 
     public static void putEdgeType(int edgeType) {
-        Prefers.put("subtitle_edge_type", Math.clamp(edgeType, CaptionStyleCompat.EDGE_TYPE_NONE, CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW));
+        Prefers.put("subtitle_edge_type", clampEdgeType(edgeType));
     }
 
     public static int getEdgeBaseColor() {
@@ -190,19 +200,25 @@ public class SubtitleSetting {
     }
 
     public static float getEdgeWidth() {
-        return Math.clamp(Prefers.getFloat("subtitle_edge_width", DEFAULT_EDGE_WIDTH), MIN_EDGE_WIDTH, MAX_EDGE_WIDTH);
+        float raw = Prefers.getFloat("subtitle_edge_width", DEFAULT_EDGE_WIDTH);
+        float rust = RustCore.subtitleEdgeWidth(raw);
+        return !Float.isNaN(rust) ? rust : Math.clamp(raw, MIN_EDGE_WIDTH, MAX_EDGE_WIDTH);
     }
 
     public static void putEdgeWidth(float value) {
-        Prefers.put("subtitle_edge_width", Math.clamp(value, MIN_EDGE_WIDTH, MAX_EDGE_WIDTH));
+        float rust = RustCore.subtitleEdgeWidth(value);
+        Prefers.put("subtitle_edge_width", !Float.isNaN(rust) ? rust : Math.clamp(value, MIN_EDGE_WIDTH, MAX_EDGE_WIDTH));
     }
 
     public static float getShadow() {
-        return Math.clamp(Prefers.getFloat("subtitle_shadow", DEFAULT_SHADOW), MIN_SHADOW, MAX_SHADOW);
+        float raw = Prefers.getFloat("subtitle_shadow", DEFAULT_SHADOW);
+        float rust = RustCore.subtitleShadow(raw);
+        return !Float.isNaN(rust) ? rust : Math.clamp(raw, MIN_SHADOW, MAX_SHADOW);
     }
 
     public static void putShadow(float value) {
-        Prefers.put("subtitle_shadow", Math.clamp(value, MIN_SHADOW, MAX_SHADOW));
+        float rust = RustCore.subtitleShadow(value);
+        Prefers.put("subtitle_shadow", !Float.isNaN(rust) ? rust : Math.clamp(value, MIN_SHADOW, MAX_SHADOW));
     }
 
     public static int getSecondaryTrackId() {
@@ -214,15 +230,31 @@ public class SubtitleSetting {
     }
 
     public static float getSecondaryPosition() {
-        return Math.clamp(Prefers.getFloat("subtitle_secondary_position", DEFAULT_SECONDARY_POSITION), MIN_SECONDARY_POSITION, MAX_SECONDARY_POSITION);
+        float raw = Prefers.getFloat("subtitle_secondary_position", DEFAULT_SECONDARY_POSITION);
+        float rust = RustCore.subtitleSecondaryPosition(raw);
+        return !Float.isNaN(rust) ? rust : Math.clamp(raw, MIN_SECONDARY_POSITION, MAX_SECONDARY_POSITION);
     }
 
     public static void putSecondaryPosition(float value) {
-        Prefers.put("subtitle_secondary_position", Math.clamp(value, MIN_SECONDARY_POSITION, MAX_SECONDARY_POSITION));
+        float rust = RustCore.subtitleSecondaryPosition(value);
+        Prefers.put("subtitle_secondary_position", !Float.isNaN(rust) ? rust : Math.clamp(value, MIN_SECONDARY_POSITION, MAX_SECONDARY_POSITION));
     }
 
     private static int clampSecondaryTrackId(int trackId) {
+        int rust = RustCore.subtitleSecondaryTrack(trackId);
+        if (rust != Integer.MIN_VALUE) return rust;
         return Math.max(trackId, SECONDARY_SUBTITLE_OFF);
+    }
+
+    private static float clampPosition(float value) {
+        float rust = RustCore.subtitleBoundedPosition(value);
+        return !Float.isNaN(rust) ? rust : Math.clamp(value, MIN_POSITION, MAX_POSITION);
+    }
+
+    private static int clampEdgeType(int value) {
+        int rust = RustCore.subtitleEdgeType(value);
+        if (rust != Integer.MIN_VALUE) return rust;
+        return Math.clamp(value, CaptionStyleCompat.EDGE_TYPE_NONE, CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW);
     }
 
     private static float getOpacity(String key, float defaultValue) {
@@ -230,7 +262,8 @@ public class SubtitleSetting {
     }
 
     private static float clampOpacity(float opacity) {
-        return Math.clamp(opacity, MIN_OPACITY, MAX_OPACITY);
+        float rust = RustCore.subtitleOpacity(opacity);
+        return !Float.isNaN(rust) ? rust : Math.clamp(opacity, MIN_OPACITY, MAX_OPACITY);
     }
 
     private static int applyOpacity(int color, float opacity) {

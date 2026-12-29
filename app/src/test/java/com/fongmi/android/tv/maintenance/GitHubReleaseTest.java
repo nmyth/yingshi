@@ -12,7 +12,7 @@ import java.util.Locale;
 import static org.junit.Assert.*;
 
 public class GitHubReleaseTest {
-    private static final String APP = "com.yingshicang.player";
+    private static final String APP = "com.yingshi.player";
     private static final String ROOT = "https://github.com/LuckyWDGS/YingShiCang/releases/";
     private static final String ARM64 = "YingShiCang-1.0.3-tv-arm64-v8a.apk";
     private static final String ARM32 = "YingShiCang-1.0.3-tv-armeabi-v7a.apk";

@@ -2,6 +2,8 @@ package com.github.catvod.utils;
 
 import android.util.Base64;
 
+import com.github.catvod.rust.RustCore;
+
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -23,21 +25,25 @@ public class Auth {
     }
 
     public static String digest(String userInfo, String header, Request request) {
-        Map<String, String> params = parseDigest(header.substring(7));
+        String challenge = header.substring(7);
+        RustCore.DigestChallenge parsed = RustCore.authDigestChallenge(challenge);
+        Map<String, String> params = parsed != null ? null : parseDigest(challenge);
         String[] credentials = userInfo.split(":", 2);
         String username = credentials[0];
         String password = credentials.length > 1 ? credentials[1] : "";
-        String realm = params.getOrDefault("realm", "");
-        String nonce = params.getOrDefault("nonce", "");
-        String opaque = params.get("opaque");
+        String realm = parsed != null ? parsed.realm : params.getOrDefault("realm", "");
+        String nonce = parsed != null ? parsed.nonce : params.getOrDefault("nonce", "");
+        String opaque = parsed != null ? parsed.opaque : params.get("opaque");
         String uri = digestUri(request);
-        String qop = selectQop(params.get("qop"));
+        String qop = parsed != null ? parsed.qop : selectQop(params.get("qop"));
         String nc = "00000001";
         String cnonce = newCnonce();
         String ha1 = Crypto.md5(username + ":" + realm + ":" + password);
         String ha2 = Crypto.md5(request.method() + ":" + uri);
-        String response = digestResponse(ha1, ha2, nonce, nc, cnonce, qop);
-        return buildHeader(username, realm, nonce, uri, nc, cnonce, qop, response, opaque);
+        String input = RustCore.authDigestInput(ha1, ha2, nonce, nc, cnonce, qop);
+        String response = input != null ? Crypto.md5(input) : digestResponse(ha1, ha2, nonce, nc, cnonce, qop);
+        String built = RustCore.authDigestHeader(username, realm, nonce, uri, nc, cnonce, qop, response, opaque);
+        return built != null ? built : buildHeader(username, realm, nonce, uri, nc, cnonce, qop, response, opaque);
     }
 
     private static String digestUri(Request request) {

@@ -1,9 +1,16 @@
 package com.fongmi.android.tv.diagnostics;
 
+import com.github.catvod.rust.RustCore;
+
 public final class LogSanitizer {
     private LogSanitizer() {}
     public static String clean(String value) {
         if (value == null) return "";
+        String rust = RustCore.logSanitize(value);
+        if (rust != null) return rust;
+        return fallback(value);
+    }
+    private static String fallback(String value) {
         // Bound regex work, remove entire headers (including bearer values/cookie lists),
         // and remove URLs entirely: signed URLs may hide credentials in any path segment.
         String text = value.substring(0, Math.min(value.length(), 8192));

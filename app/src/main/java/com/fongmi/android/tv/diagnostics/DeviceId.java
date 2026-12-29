@@ -6,6 +6,7 @@ import android.os.Build;
 import android.provider.Settings;
 
 import com.github.catvod.utils.Prefers;
+import com.github.catvod.rust.RustCore;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -46,6 +47,8 @@ public final class DeviceId {
 
     /** First 40 bits of SHA-256(seed) as eight Crockford base32 characters, split 4-4. */
     static String fromSeed(byte[] seed) {
+        String rust = RustCore.deviceIdFromSeed(seed);
+        if (rust != null) return rust;
         byte[] hash;
         try { hash = MessageDigest.getInstance("SHA-256").digest(seed); }
         catch (Exception e) { throw new IllegalStateException(e); }

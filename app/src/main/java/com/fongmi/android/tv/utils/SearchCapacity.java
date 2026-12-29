@@ -4,6 +4,7 @@ import android.app.ActivityManager;
 import android.content.Context;
 
 import com.fongmi.android.tv.App;
+import com.github.catvod.rust.RustCore;
 
 /**
  * How many sources one search lane asks at once. A 2 GB Xiaomi TV (MiTV-ASTP0, Android 9, 2026-11-23 log)
@@ -21,6 +22,8 @@ public final class SearchCapacity {
     }
 
     static int lanes(long totalBytes, boolean lowRam) {
+        int rust = RustCore.searchLanes(totalBytes, lowRam);
+        if (rust > 0) return rust;
         return lowRam || (totalBytes > 0 && totalBytes < FULL_MEMORY_BYTES) ? LOW : FULL;
     }
 

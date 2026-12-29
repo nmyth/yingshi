@@ -1,5 +1,9 @@
 package com.fongmi.android.tv.playback.vod;
 
+import com.github.catvod.rust.RustCore;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -7,6 +11,7 @@ import java.util.regex.Pattern;
 
 /** Ranks declared quality labels without inspecting or rewriting playback URLs. */
 public final class VodQualityPreference {
+    private static final Gson GSON = new GsonBuilder().serializeNulls().create();
     private static final Pattern RESOLUTION = Pattern.compile("(?<![0-9])(4320|2160|1440|1080|720|576|480|360|240)\\s*[pi]?(?![0-9])");
     private static final Pattern K = Pattern.compile("(?<![0-9])([248])\\s*k(?![a-z0-9])");
 
@@ -14,6 +19,8 @@ public final class VodQualityPreference {
 
     /** Null labels represent empty URLs. Unknown/tied labels retain the source default. */
     public static int highest(List<String> labels, int sourceDefault) {
+        int rust = RustCore.highestQuality(GSON.toJson(labels), sourceDefault);
+        if (rust >= 0) return rust;
         int best = sourceDefault >= 0 && sourceDefault < labels.size() && labels.get(sourceDefault) != null ? sourceDefault : -1;
         int score = best < 0 ? -1 : rank(labels.get(best));
         for (int i = 0; i < labels.size(); i++) {
@@ -28,6 +35,8 @@ public final class VodQualityPreference {
     }
 
     private static int rank(String label) {
+        int rust = RustCore.qualityRank(label);
+        if (rust >= 0) return rust;
         String text = label.toLowerCase(Locale.ROOT).trim();
         int resolution = 0;
         Matcher pixels = RESOLUTION.matcher(text);

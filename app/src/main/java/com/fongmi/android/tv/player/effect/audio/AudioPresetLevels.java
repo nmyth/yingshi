@@ -1,8 +1,12 @@
 package com.fongmi.android.tv.player.effect.audio;
 
+import com.github.catvod.rust.RustCore;
+
 public final class AudioPresetLevels {
 
     public static short[] of(int preset, AudioEffectBands bands) {
+        short[] rust = RustCore.audioPresetLevels(preset, bands.getMinLevel(), bands.getMaxLevel(), bands.copyCenterFrequencies());
+        if (rust != null) return rust;
         short[] levels = new short[bands.getCount()];
         for (int i = 0; i < levels.length; i++) {
             int hz = bands.getCenterFrequency(i) / 1000;

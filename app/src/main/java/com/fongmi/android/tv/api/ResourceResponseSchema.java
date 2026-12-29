@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.api;
 
 import com.fongmi.android.tv.resource.ResourceHealth;
+import com.github.catvod.rust.RustCore;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -40,9 +41,10 @@ public final class ResourceResponseSchema {
             boolean failure = httpFailure || "false".equalsIgnoreCase(text(object.get("success")))
                     || "error".equalsIgnoreCase(status) || "failed".equalsIgnoreCase(status)
                     || "-1".equals(code) || isError(object.get("error"));
+            PlayableUrl playable = !detail && object.has("url") ? playableUrl(object.get("url")) : null;
             boolean hasContent = detail
                     ? object.has("list") && object.get("list").isJsonArray() && !object.getAsJsonArray("list").isEmpty()
-                    : object.has("url") && playableUrl(object.get("url"));
+                    : playable != null && playable.playable();
             if (failure || (!message.isEmpty() && !hasContent && !successMessage(message))) {
                 // Only keep a fixed classification; provider messages can contain private URLs.
                 IOException provider = new ProviderMessage((error + " " + message + " " + code + " " + status).trim());
@@ -63,7 +65,9 @@ public final class ResourceResponseSchema {
                 }
             } else {
                 if (!object.has("url")) throw new IOException("Player response unavailable");
-                playableUrl(object.get("url")); // Validate even when a success message is present.
+                // Validate even when a success message is present.
+                if (playable == null) playable = playableUrl(object.get("url"));
+                object.add("url", playable.value());
                 if (isString(object.get("url"))) object.addProperty("url", text(object.get("url")));
             }
             if (successMessage(message)) object.remove("msg");
@@ -81,22 +85,39 @@ public final class ResourceResponseSchema {
     }
 
     private static boolean successMessage(String message) {
+        int rust = RustCore.responseSuccess(message);
+        if (rust >= 0) return rust == 1;
         return message.equalsIgnoreCase("ok") || message.equalsIgnoreCase("success")
                 || message.equals("成功") || message.equals("请求成功") || message.equals("获取成功") || message.equals("数据返回成功");
     }
 
     private static boolean isError(JsonElement value) {
+        int rust = RustCore.responseIsError(value == null ? "null" : value.toString());
+        if (rust >= 0) return rust == 1;
         if (value == null || value.isJsonNull()) return false;
         if (!value.isJsonPrimitive()) return true;
         String error = text(value);
         return !error.isEmpty() && !error.equals("0") && !error.equalsIgnoreCase("false");
     }
 
+    private record PlayableUrl(boolean playable, JsonElement value) {}
+
     // UrlAdapter accepts a string, alternating quality/URL strings, or {values:[{n,v}]}.
     // Reject other shapes before its permissive fallback can silently erase the URL.
-    private static boolean playableUrl(JsonElement url) throws IOException {
+    private static PlayableUrl playableUrl(JsonElement url) throws IOException {
+        String rust = RustCore.responsePlayableUrl(url == null ? "null" : url.toString());
+        if (rust != null) {
+            try {
+                JsonObject result = JsonParser.parseString(rust).getAsJsonObject();
+                if (result.get("ok").getAsBoolean()) {
+                    return new PlayableUrl(result.get("playable").getAsBoolean(), result.get("url"));
+                }
+                throw new IOException(result.get("error").getAsString());
+            } catch (RuntimeException ignored) {
+            }
+        }
         if (url == null || url.isJsonNull()) throw new IOException("Player URL unavailable");
-        if (isString(url)) return !text(url).isEmpty();
+        if (isString(url)) return new PlayableUrl(!text(url).isEmpty(), url);
         if (url.isJsonArray()) {
             JsonArray values = url.getAsJsonArray();
             if (values.size() % 2 != 0) throw new IOException("Invalid player URL pairs");
@@ -108,7 +129,7 @@ public final class ResourceResponseSchema {
             for (int i = values.size() - 2; i >= 0; i -= 2) if (text(values.get(i + 1)).isEmpty()) {
                 values.remove(i + 1); values.remove(i);
             }
-            return playable;
+            return new PlayableUrl(playable, url);
         }
         if (url.isJsonObject()) {
             JsonObject object = url.getAsJsonObject();
@@ -122,7 +143,7 @@ public final class ResourceResponseSchema {
             for (int i = values.size() - 1; i >= 0; i--) if (text(values.get(i).getAsJsonObject().get("v")).isEmpty()) values.remove(i);
             // The first selection is made by the controller, never trust a provider index.
             object.addProperty("position", 0);
-            return playable;
+            return new PlayableUrl(playable, url);
         }
         throw new IOException("Invalid player URL schema");
     }

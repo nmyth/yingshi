@@ -12,6 +12,10 @@ import com.fongmi.android.tv.resource.SourceBench;
 import com.fongmi.android.tv.resource.SourceIdentity;
 import com.fongmi.android.tv.utils.Task;
 import com.fongmi.android.tv.utils.BackgroundThreads;
+import com.github.catvod.rust.RustCore;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
@@ -32,11 +36,27 @@ public final class SourceDiscoveryRunner {
         }
         private final Map<String, Metadata> entries = new HashMap<>();
         synchronized Metadata get(long scope, String key) {
+            String rust = RustCore.sourceDiscoveryCacheGet(revision, scope, entries.containsKey(key));
+            if (rust != null) try {
+                JsonObject step = JsonParser.parseString(rust).getAsJsonObject();
+                revision = step.get("revision").getAsLong();
+                if (step.get("reset").getAsBoolean()) entries.clear();
+                return step.get("hit").getAsBoolean() ? entries.get(key) : null;
+            } catch (RuntimeException ignored) {
+            }
             if (scope < revision) return null;
             if (revision != scope) { entries.clear(); revision = scope; }
             return entries.get(key);
         }
         synchronized void put(long scope, String key, Metadata value) {
+            String rust = RustCore.sourceDiscoveryCachePut(revision, scope);
+            if (rust != null) try {
+                JsonObject store = JsonParser.parseString(rust).getAsJsonObject();
+                revision = store.get("revision").getAsLong();
+                if (store.get("stored").getAsBoolean()) entries.put(key, value);
+                return;
+            } catch (RuntimeException ignored) {
+            }
             if (revision == scope) entries.put(key, value);
         }
         public synchronized void clear() { entries.clear(); revision = -1; }
@@ -45,8 +65,14 @@ public final class SourceDiscoveryRunner {
     static final class RetryBudget {
         private int attempts;
         int attempts() { return attempts; }
-        boolean available() { return attempts < 2; }
-        void start(boolean manual) { attempts = manual ? 0 : attempts + 1; }
+        boolean available() {
+            int rust = RustCore.sourceDiscoveryRetryAvailable(attempts);
+            return rust >= 0 ? rust == 1 : attempts < 2;
+        }
+        void start(boolean manual) {
+            int rust = RustCore.sourceDiscoveryRetryStart(manual, attempts);
+            attempts = rust >= 0 ? rust : manual ? 0 : attempts + 1;
+        }
         void succeeded() { attempts = 0; }
     }
     private static final class PageSlot {
@@ -87,6 +113,12 @@ public final class SourceDiscoveryRunner {
      */
     static final long QUEUE_WAIT_MS = 25000;
     private static final long POLL_MS = 500;
+
+    static long budgetMillis(long timeout) {
+        long rust = RustCore.sourceDiscoveryBudgetMillis(timeout);
+        return rust >= 0 ? rust : Math.min(20000, Math.max(5000, timeout));
+    }
+
     private static final class Work {
         final SourceSlot slot;
         final PageSlot page;
@@ -97,7 +129,7 @@ public final class SourceDiscoveryRunner {
         Future<Outcome> future;
         Work(SourceSlot slot) {
             this.slot = slot; page = slot.next();
-            budgetNanos = TimeUnit.MILLISECONDS.toNanos(Math.min(20000, Math.max(5000, slot.site.getTimeout())));
+            budgetNanos = TimeUnit.MILLISECONDS.toNanos(budgetMillis(slot.site.getTimeout()));
             deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(QUEUE_WAIT_MS);
         }
         /** The source's own budget starts when a worker picks it up. */
@@ -324,19 +356,45 @@ public final class SourceDiscoveryRunner {
         } catch (Exception error) { return new Outcome(queries, null, SourceDiscoveryRoundStats.errorType(error), categoryCount, adultCategoryCount); }
     }
     private static List<SourceDiscoveryPlanner.Category> categories(Result result) {
-        List<SourceDiscoveryPlanner.Category> categories = new ArrayList<>();
+        JsonObject raw = new JsonObject();
+        JsonArray types = new JsonArray();
         for (com.fongmi.android.tv.bean.Class type : result.getTypes()) {
-            if (type.getTypeId().isEmpty() || type.isFolder()) continue;
-            List<SourceDiscoveryPlanner.Facet> facets = new ArrayList<>();
+            if (type == null) continue;
+            JsonObject item = new JsonObject();
+            item.addProperty("id", type.getTypeId() == null ? "" : type.getTypeId());
+            item.addProperty("name", type.getTypeName() == null ? "" : type.getTypeName());
+            item.addProperty("folder", type.isFolder());
+            item.addProperty("adultDeclared", type.isDiscoveryAdult());
+            JsonArray filters = new JsonArray();
             for (Filter filter : type.getFilters()) {
                 if (filter == null || filter.getKey() == null || filter.getKey().isEmpty()) continue;
-                List<SourceDiscoveryPlanner.Choice> choices = new ArrayList<>();
-                filter.getValue().stream().filter(Objects::nonNull).forEach(value -> choices.add(new SourceDiscoveryPlanner.Choice(value.getN(), value.getV(), value.isDiscoveryAdult())));
-                facets.add(new SourceDiscoveryPlanner.Facet(filter.getKey(), filter.getName(), filter.getInit(), choices));
+                JsonObject node = new JsonObject();
+                node.addProperty("key", filter.getKey());
+                node.addProperty("name", filter.getName());
+                node.addProperty("init", filter.getInit() == null ? "" : filter.getInit());
+                JsonArray choices = new JsonArray();
+                for (var value : filter.getValue()) {
+                    if (value == null) continue;
+                    JsonObject choice = new JsonObject();
+                    choice.addProperty("label", value.getN());
+                    choice.addProperty("value", value.getV());
+                    choice.addProperty("adultDeclared", value.isDiscoveryAdult());
+                    choices.add(choice);
+                }
+                node.add("choices", choices);
+                filters.add(node);
             }
-            categories.add(new SourceDiscoveryPlanner.Category(type.getTypeId(), type.getTypeName(), facets, type.isDiscoveryAdult()));
+            item.add("filters", filters);
+            types.add(item);
         }
-        return List.copyOf(categories);
+        raw.add("types", types);
+        String input = raw.toString();
+        String normalized = RustCore.sourceDiscoveryCategories(input);
+        try {
+            return SourceDiscoveryPlanner.categoriesFromJson(normalized != null ? normalized : input);
+        } catch (RuntimeException invalid) {
+            return SourceDiscoveryPlanner.categoriesFromJson(input);
+        }
     }
     private void apply(Work work, Outcome outcome, SourceDiscoveryRoundStats stats) {
         SourceSlot slot = work.slot;

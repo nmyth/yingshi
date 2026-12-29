@@ -2,6 +2,7 @@ package com.fongmi.android.tv.api;
 
 import android.util.Base64;
 
+import com.github.catvod.rust.RustCore;
 import com.fongmi.android.tv.utils.UrlUtil;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Crypto;
@@ -54,6 +55,8 @@ public class Decoder {
     }
 
     private static String fix(String url, String data) {
+        String repaired = RustCore.configDecodeFix(url, data);
+        if (repaired != null) return repaired;
         Matcher matcher = JS_URI.matcher(data);
         while (matcher.find()) data = replace(url, data, matcher.group());
         if (data.contains("../")) data = data.replace("../", UrlUtil.resolve(url, "../"));
@@ -86,11 +89,15 @@ public class Decoder {
     }
 
     private static String extract(String data) {
+        String extracted = RustCore.configDecodeExtract(data);
+        if (extracted != null) return extracted;
         Matcher matcher = Pattern.compile("[A-Za-z0-9]{8}\\*\\*").matcher(data);
         return matcher.find() ? data.substring(data.indexOf(matcher.group()) + 10) : "";
     }
 
     private static String padEnd(String key) {
+        String padded = RustCore.configDecodePad(key);
+        if (padded != null) return padded;
         return key + "0000000000000000".substring(key.length());
     }
 }

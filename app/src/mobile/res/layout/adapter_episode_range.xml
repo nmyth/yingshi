@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.textview.MaterialTextView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="wrap_content"
+    android:layout_height="28dp"
+    android:layout_marginEnd="8dp"
+    android:background="@drawable/shape_episode_range"
+    android:gravity="center"
+    android:includeFontPadding="false"
+    android:paddingHorizontal="10dp"
+    android:singleLine="true"
+    android:textColor="#E6FFFFFF"
+    android:textSize="12sp"
+    tools:text="1-20" />

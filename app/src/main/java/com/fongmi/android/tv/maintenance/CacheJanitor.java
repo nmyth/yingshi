@@ -8,6 +8,7 @@ import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.api.loader.JarLoader;
 import com.fongmi.android.tv.diagnostics.DiagnosticLog;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Path;
 
 import java.io.File;
@@ -61,13 +62,19 @@ public final class CacheJanitor {
     static List<File> installedUpdates(File dir, int versionCode) {
         List<File> installed = new ArrayList<>();
         for (File file : Path.list(dir)) {
-            java.util.regex.Matcher name = UPDATE_APK.matcher(file.getName());
-            if (!file.isFile() || !name.matches()) continue;
-            try {
-                if (Integer.parseInt(name.group(1)) <= versionCode) installed.add(file);
-            } catch (NumberFormatException ignored) {
-                // Not a version number: the update check's one-day rule still removes it.
-            }
+            if (!file.isFile()) continue;
+            int version = RustCore.cacheUpdateVersion(file.getName());
+            if (version == -2) {
+                java.util.regex.Matcher name = UPDATE_APK.matcher(file.getName());
+                if (!name.matches()) continue;
+                try {
+                    version = Integer.parseInt(name.group(1));
+                } catch (NumberFormatException ignored) {
+                    continue;
+                }
+            } else if (version < 0) continue;
+            int decision = RustCore.cacheInstalledUpdate(version, versionCode);
+            if (decision >= 0 ? decision == 1 : version <= versionCode) installed.add(file);
         }
         return installed;
     }
@@ -101,15 +108,22 @@ public final class CacheJanitor {
             if (inUse.containsKey(group.getKey())) continue;
             long newest = 0;
             for (File file : group.getValue()) newest = Math.max(newest, file.lastModified());
-            long keep = group.getKey().startsWith("plugin-") ? STAGING_MS : PLUGIN_UNUSED_MS;
-            if (newest > 0 && now - newest > keep) stale.addAll(group.getValue());
+            boolean staging = group.getKey().startsWith("plugin-");
+            int expired = RustCore.cachePluginExpired(newest, now, staging);
+            long keep = staging ? STAGING_MS : PLUGIN_UNUSED_MS;
+            if (expired >= 0 ? expired == 1 : newest > 0 && now - newest > keep) stale.addAll(group.getValue());
         }
         return stale;
     }
 
     static List<File> older(File dir, long cutoff) {
         List<File> stale = new ArrayList<>();
-        for (File file : Path.list(dir)) if (file.isFile() && file.lastModified() < cutoff) stale.add(file);
+        for (File file : Path.list(dir)) {
+            if (!file.isFile()) continue;
+            long modified = file.lastModified();
+            int expired = RustCore.cacheOlderThan(modified, cutoff);
+            if (expired >= 0 ? expired == 1 : modified < cutoff) stale.add(file);
+        }
         return stale;
     }
 
@@ -122,6 +136,11 @@ public final class CacheJanitor {
 
     private static String stem(File file) {
         String name = file.getName();
+        String rust = RustCore.cachePluginStem(name);
+        return rust != null ? rust : stemJava(name);
+    }
+
+    private static String stemJava(String name) {
         int dot = name.indexOf('.');
         return dot > 0 ? name.substring(0, dot) : name;
     }

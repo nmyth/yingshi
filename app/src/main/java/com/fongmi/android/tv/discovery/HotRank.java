@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.discovery;
 
+import com.github.catvod.rust.RustCore;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -26,6 +27,8 @@ public final class HotRank {
 
     /** Titles of a rexxar subject_collection response; "" when it holds none. */
     public static String fromDouban(String body) {
+        String rust = RustCore.hotDouban(body);
+        if (rust != null) return rust;
         JsonElement items = JsonParser.parseString(body).getAsJsonObject().get("subject_collection_items");
         Set<String> titles = new LinkedHashSet<>();
         if (items != null && items.isJsonArray()) for (JsonElement item : items.getAsJsonArray()) {
@@ -36,6 +39,8 @@ public final class HotRank {
 
     /** Titles of 360kan's rank for one category; "" when it holds none. */
     public static String from360(String body, int category) {
+        String rust = RustCore.hot360(body, category);
+        if (rust != null) return rust;
         JsonElement data = JsonParser.parseString(body).getAsJsonObject().get("data");
         Set<String> titles = new LinkedHashSet<>();
         if (data != null && data.isJsonArray()) for (JsonElement element : data.getAsJsonArray()) {

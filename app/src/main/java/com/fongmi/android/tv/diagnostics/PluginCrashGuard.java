@@ -4,6 +4,8 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
+import com.github.catvod.rust.RustCore;
+
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -61,9 +63,13 @@ public final class PluginCrashGuard {
     }
 
     private static boolean isPluginClass(String name) {
-        for (String prefix : SYSTEM_PREFIXES) if (name.startsWith(prefix)) return false;
-        // Reflection proxies have no loadable name either.
-        if (name.startsWith("$Proxy") || name.contains(".$Proxy")) return false;
+        int rust = RustCore.pluginGuardSystemOrProxy(name);
+        if (rust == 1) return false;
+        if (rust < 0) {
+            for (String prefix : SYSTEM_PREFIXES) if (name.startsWith(prefix)) return false;
+            // Reflection proxies have no loadable name either.
+            if (name.startsWith("$Proxy") || name.contains(".$Proxy")) return false;
+        }
         return PLUGIN_CLASSES.computeIfAbsent(name, PluginCrashGuard::notInApp);
     }
 

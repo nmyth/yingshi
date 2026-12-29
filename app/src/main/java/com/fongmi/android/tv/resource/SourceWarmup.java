@@ -12,6 +12,7 @@ import com.fongmi.android.tv.bean.Keep;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.diagnostics.DiagnosticLog;
 import com.fongmi.android.tv.utils.BackgroundThreads;
+import com.github.catvod.rust.RustCore;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -55,9 +56,11 @@ public final class SourceWarmup {
     }
 
     private static void start() {
-        String skipped = !onHome ? "not_home" : !VodConfig.get().isReady() ? "not_ready" : null;
         long revision = VodConfig.getDiscoveryRevision();
-        if (skipped == null && warmedRevision == revision) skipped = "warmed";
+        int skip = RustCore.sourceWarmupSkip(onHome, VodConfig.get().isReady(), warmedRevision == revision);
+        String skipped = skip == 1 ? "not_home" : skip == 2 ? "not_ready" : skip == 3 ? "warmed" : null;
+        if (skip < 0) skipped = !onHome ? "not_home" : !VodConfig.get().isReady() ? "not_ready"
+                : warmedRevision == revision ? "warmed" : null;
         if (skipped != null) {
             DiagnosticLog.write(App.get(), "source_warmup", "outcome=skipped:" + skipped);
             return;
@@ -98,7 +101,8 @@ public final class SourceWarmup {
         int cid = VodConfig.getCid();
         try {
             for (Keep item : Keep.getVod()) if (item.getCid() == cid) sites.add(config.getSite(item.getSiteKey()));
-            long oldest = System.currentTimeMillis() - RECENT_MS;
+            long cutoff = RustCore.sourceWarmupRecentCutoff(System.currentTimeMillis());
+            long oldest = cutoff != Long.MIN_VALUE ? cutoff : System.currentTimeMillis() - RECENT_MS;
             for (History item : History.get()) if (item.getCreateTime() >= oldest) sites.add(config.getSite(item.getSiteKey()));
         } catch (RuntimeException ignored) {
             // Diagnostics-free best effort: the database may be busy; the home site still warms.
@@ -113,7 +117,8 @@ public final class SourceWarmup {
             ActivityManager manager = (ActivityManager) App.get().getSystemService(Context.ACTIVITY_SERVICE);
             ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
             manager.getMemoryInfo(info);
-            return !manager.isLowRamDevice() && info.totalMem >= SEARCH_MEMORY_BYTES;
+            int rust = RustCore.sourceWarmupSearchAllowed(manager.isLowRamDevice(), info.totalMem);
+            return rust >= 0 ? rust == 1 : !manager.isLowRamDevice() && info.totalMem >= SEARCH_MEMORY_BYTES;
         } catch (RuntimeException e) {
             return false;
         }

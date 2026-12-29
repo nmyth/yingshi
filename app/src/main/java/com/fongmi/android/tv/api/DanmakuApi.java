@@ -16,7 +16,12 @@ import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Util;
 import com.github.catvod.net.NetTrace;
 import com.github.catvod.net.OkHttp;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Trans;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 import java.io.IOException;
 import java.io.ByteArrayOutputStream;
@@ -102,6 +107,22 @@ public class DanmakuApi {
 
     /** Numbers only, never a name: how many results, the episode wanted and the one taken. */
     static String outcome(List<Danmaku> items, Danmaku picked, String episode) {
+        int pickedIndex = -1;
+        if (picked != null) {
+            for (int index = 0; index < items.size(); index++) {
+                if (items.get(index) == picked) {
+                    pickedIndex = index;
+                    break;
+                }
+            }
+            if (pickedIndex < 0) return outcomeFallback(items, picked, episode);
+        }
+        String rust = RustCore.danmakuOutcome(namesJson(items), pickedIndex, episode);
+        if (rust != null) return rust;
+        return outcomeFallback(items, picked, episode);
+    }
+
+    private static String outcomeFallback(List<Danmaku> items, Danmaku picked, String episode) {
         if (items.isEmpty()) return "empty";
         String wanted = " want=" + number(wantedNumber(episode));
         if (picked == null) return "unmatched count=" + items.size() + wanted;
@@ -120,6 +141,8 @@ public class DanmakuApi {
      * one answer to the question asked) are still the API's own choice.
      */
     static Danmaku pick(List<Danmaku> items, String episode) {
+        int rust = RustCore.danmakuPick(namesJson(items), episode);
+        if (rust != -2) return rust < 0 || rust >= items.size() ? null : items.get(rust);
         int wanted = wantedNumber(episode);
         int numbered = 0;
         for (Danmaku item : items) {
@@ -144,12 +167,20 @@ public class DanmakuApi {
         return wanted < 0 && date == null && items.size() == 1 ? items.get(0) : null;
     }
 
+    private static String namesJson(List<Danmaku> items) {
+        JsonArray names = new JsonArray();
+        for (Danmaku item : items) names.add(item.getName());
+        return names.toString();
+    }
+
     /**
      * The playing episode's number. A label this class reads (第3集, EP03, 03) first; else what the rest of
      * the app takes from the name, so a drive file (01_4K_HDR.mkv) is not without a number and given
      * episode 1's danmaku. A date or anything longer than four digits is not an episode number.
      */
     static int wantedNumber(String episode) {
+        int rust = RustCore.danmakuWantedNumber(episode);
+        if (rust != -2) return rust;
         int number = episodeNumber(episode);
         if (number >= 0 || episode == null) return number;
         if (date(episode) != null) return -1;
@@ -162,13 +193,18 @@ public class DanmakuApi {
     /** 20261129, 2026-11-29 or 2026年11月29 as 20261129; null when the text carries no date. */
     static String date(String text) {
         if (text == null) return null;
+        String rust = RustCore.danmakuDate(text);
+        if (rust != null) return rust.isEmpty() ? null : rust;
         Matcher matcher = DATE.matcher(text);
         return matcher.find() ? matcher.group(1) + matcher.group(2) + matcher.group(3) : null;
     }
 
     /** Episode number in 第3集, 第三集, 3集, EP03 or a bare "03"; -1 when there is none. */
     static int episodeNumber(String text) {
-        if (text == null || text.trim().isEmpty()) return -1;
+        if (text == null) return -1;
+        int rust = RustCore.danmakuEpisodeNumber(text);
+        if (rust != -2) return rust;
+        if (text.trim().isEmpty()) return -1;
         String value = text.trim();
         if (value.matches("[0-9]{1,4}")) return Integer.parseInt(value);
         Matcher matcher = EPISODE.matcher(value);
@@ -251,10 +287,23 @@ public class DanmakuApi {
         okhttp3.ResponseBody body = response.body();
         if (body == null) throw new IOException(ResUtil.getString(R.string.error_empty));
         long length = body.contentLength();
-        if (length > MAX_RESPONSE_BYTES) throw new IOException("Danmaku response too large");
-        Charset charset = StandardCharsets.UTF_8;
-        if (body.contentType() != null && body.contentType().charset(StandardCharsets.UTF_8) != null) {
-            charset = body.contentType().charset(StandardCharsets.UTF_8);
+        Charset charset = null;
+        String planJson = RustCore.danmakuResponsePlan(length, body.contentType() == null ? null : body.contentType().toString());
+        if (planJson != null) {
+            try {
+                JsonObject plan = JsonParser.parseString(planJson).getAsJsonObject();
+                if (plan.has("tooLarge") && plan.get("tooLarge").getAsBoolean())
+                    throw new IOException("Danmaku response too large");
+                if (plan.has("charset")) charset = Charset.forName(plan.get("charset").getAsString());
+            } catch (RuntimeException ignored) {
+            }
+        }
+        if (charset == null) {
+            if (length > MAX_RESPONSE_BYTES) throw new IOException("Danmaku response too large");
+            charset = StandardCharsets.UTF_8;
+            if (body.contentType() != null && body.contentType().charset(StandardCharsets.UTF_8) != null) {
+                charset = body.contentType().charset(StandardCharsets.UTF_8);
+            }
         }
         ByteArrayOutputStream out = new ByteArrayOutputStream((int) Math.max(0, Math.min(length, MAX_RESPONSE_BYTES)));
         byte[] buffer = new byte[8192];
@@ -262,7 +311,9 @@ public class DanmakuApi {
         int total = 0;
         try (var input = body.byteStream()) {
             while ((count = input.read(buffer)) != -1) {
-                if (count > MAX_RESPONSE_BYTES - total) throw new IOException("Danmaku response too large");
+                int over = RustCore.danmakuChunkOver(total, count);
+                if (over == 1 || (over < 0 && count > MAX_RESPONSE_BYTES - total))
+                    throw new IOException("Danmaku response too large");
                 out.write(buffer, 0, count);
                 total += count;
             }
@@ -275,6 +326,18 @@ public class DanmakuApi {
     static List<Danmaku> parseItems(String text) {
         List<Danmaku> parsed = Danmaku.arrayFrom(text);
         if (parsed == null || parsed.isEmpty()) return List.of();
+        JsonArray urlArray = new JsonArray();
+        for (Danmaku item : parsed) urlArray.add(item == null ? (String) null : item.getUrl());
+        String rust = RustCore.danmakuSelect(urlArray.toString(), MAX_RESULTS);
+        if (rust != null) {
+            try {
+                JsonArray indices = JsonParser.parseString(rust).getAsJsonArray();
+                List<Danmaku> result = new ArrayList<>(indices.size());
+                for (JsonElement index : indices) result.add(parsed.get(index.getAsInt()));
+                return result;
+            } catch (RuntimeException ignored) {
+            }
+        }
         List<Danmaku> result = new ArrayList<>(Math.min(parsed.size(), MAX_RESULTS));
         Set<String> urls = new LinkedHashSet<>();
         for (Danmaku item : parsed) {

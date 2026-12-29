@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.maintenance;
 
+import com.github.catvod.rust.RustCore;
 import com.fongmi.android.tv.BuildConfig;
 
 import okhttp3.HttpUrl;
@@ -32,7 +33,10 @@ public final class UpdateMirror {
     }
 
     static String assetUrl(HttpUrl base, String githubUrl) {
-        if (base == null || githubUrl == null || !githubUrl.startsWith(RELEASE_DOWNLOAD)) return null;
+        if (base == null || githubUrl == null) return null;
+        String rust = RustCore.mirrorAsset(base.toString(), githubUrl);
+        if (rust != null) return rust.isEmpty() ? null : rust;
+        if (!githubUrl.startsWith(RELEASE_DOWNLOAD)) return null;
         String path = githubUrl.substring(RELEASE_DOWNLOAD.length());
         // tag/file, both already validated by GitHubRelease; refuse anything else.
         if (!path.matches("v?[0-9]+\\.[0-9]+\\.[0-9]+/[A-Za-z0-9][A-Za-z0-9._-]{0,199}") || path.contains("..")) return null;
@@ -44,12 +48,17 @@ public final class UpdateMirror {
     }
 
     static boolean owns(HttpUrl base, HttpUrl url) {
-        return base != null && url != null && url.isHttps() && url.host().equals(base.host()) && url.port() == base.port()
+        if (base == null || url == null) return false;
+        int rust = RustCore.mirrorOwns(base.toString(), url.toString());
+        if (rust >= 0) return rust == 1;
+        return url.isHttps() && url.host().equals(base.host()) && url.port() == base.port()
                 && url.encodedPath().startsWith(base.encodedPath()) && url.username().isEmpty() && url.password().isEmpty();
     }
 
     /** An HTTPS directory; the address may be written with or without its closing slash. */
     static HttpUrl base(String value) {
+        String rust = RustCore.mirrorBase(value);
+        if (rust != null) return rust.isEmpty() ? null : HttpUrl.parse(rust);
         String text = value == null ? "" : value.trim();
         if (text.isEmpty()) return null;
         HttpUrl url = HttpUrl.parse(text.endsWith("/") ? text : text + "/");

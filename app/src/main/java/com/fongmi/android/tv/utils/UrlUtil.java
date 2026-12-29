@@ -5,6 +5,7 @@ import android.net.Uri;
 import android.text.TextUtils;
 
 import com.fongmi.android.tv.server.Server;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Path;
 import com.github.catvod.utils.UriUtil;
 import com.google.common.net.HttpHeaders;
@@ -53,7 +54,8 @@ public class UrlUtil {
     }
 
     public static String resolve(String baseUri, String referenceUri) {
-        return UriUtil.resolve(baseUri, referenceUri);
+        String resolved = RustCore.resolveUrl(baseUri, referenceUri);
+        return resolved != null ? resolved : UriUtil.resolve(baseUri, referenceUri);
     }
 
     public static String convert(String url) {

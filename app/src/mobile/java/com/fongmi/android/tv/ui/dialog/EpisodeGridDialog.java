@@ -1,38 +1,40 @@
 package com.fongmi.android.tv.ui.dialog;
 
+import android.annotation.SuppressLint;
 import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.viewbinding.ViewBinding;
-import androidx.viewpager2.adapter.FragmentStateAdapter;
 
+import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.databinding.DialogEpisodeGridBinding;
 import com.fongmi.android.tv.ui.adapter.EpisodeAdapter;
-import com.fongmi.android.tv.ui.fragment.EpisodeFragment;
+import com.fongmi.android.tv.ui.base.ViewType;
 import com.fongmi.android.tv.utils.ResUtil;
-import com.google.android.material.tabs.TabLayoutMediator;
+import com.google.android.material.textview.MaterialTextView;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
-public class EpisodeGridDialog extends BaseBottomSheetDialog {
+/** The episode grid: one continuous page, range shortcuts above it and a reverse toggle. */
+public class EpisodeGridDialog extends BaseBottomSheetDialog implements EpisodeAdapter.OnClickListener {
 
-    private final List<String> titles;
+    private static final int RANGE_STEP = 20;
+
+    private final List<Episode> shown = new ArrayList<>();
     private DialogEpisodeGridBinding binding;
     private List<Episode> episodes;
+    private EpisodeAdapter adapter;
     private boolean reverse;
     private int spanCount;
-    private int itemCount;
-
-    public EpisodeGridDialog() {
-        this.titles = new ArrayList<>();
-        this.spanCount = 5;
-    }
 
     public static EpisodeGridDialog create() {
         return new EpisodeGridDialog();
@@ -60,63 +62,49 @@ public class EpisodeGridDialog extends BaseBottomSheetDialog {
 
     @Override
     protected void initView() {
-        setSpanCount();
-        setTitles();
-        setPager();
+        spanCount = ResUtil.isLand(requireActivity()) ? 10 : 5;
+        binding.recycler.setHasFixedSize(true);
+        binding.recycler.setItemAnimator(null);
+        binding.recycler.setLayoutManager(new GridLayoutManager(requireContext(), spanCount));
+        binding.recycler.setAdapter(adapter = new EpisodeAdapter(this, ViewType.GRID, new ArrayList<>()));
+        binding.reverse.setOnClickListener(view -> {
+            reverse = !reverse;
+            rebuild();
+        });
+        rebuild();
     }
 
-    @Override
-    protected void initEvent() {
-        getChildFragmentManager().setFragmentResultListener("result", this, (requestKey, bundle) -> {
-            ((EpisodeAdapter.OnClickListener) requireActivity()).onItemClick(bundle.getParcelable("episode"));
-            dismiss();
+    @SuppressLint("NotifyDataSetChanged")
+    private void rebuild() {
+        shown.clear();
+        if (episodes != null) shown.addAll(episodes);
+        if (reverse) Collections.reverse(shown);
+        adapter.addAll(shown);
+        binding.reverse.setText(reverse ? "倒序 ⇄" : "正序 ⇄");
+        buildRanges();
+        binding.recycler.post(() -> {
+            int position = adapter.getPosition();
+            if (position > 0) binding.recycler.scrollToPosition(position);
         });
     }
 
-    private void setSpanCount() {
-        int avg = (int) Math.ceil(episodes.stream().mapToInt(e -> e.getName().length()).average().orElse(0));
-        if (avg >= 12) spanCount = 1;
-        else if (avg >= 8) spanCount = 2;
-        else if (avg >= 4) spanCount = 3;
-        else if (avg >= 2) spanCount = 4;
-        itemCount = spanCount * (ResUtil.isLand(requireActivity()) ? 5 : 10);
-    }
-
-    private void setTitles() {
-        if (reverse) for (int i = episodes.size(); i > 0; i -= itemCount) titles.add(i + " - " + Math.max(i - itemCount - 1, 1));
-        else for (int i = 0; i < episodes.size(); i += itemCount) titles.add((i + 1) + " - " + Math.min(i + itemCount, episodes.size()));
-    }
-
-    private void setPager() {
-        binding.pager.setAdapter(new PageAdapter(this));
-        new TabLayoutMediator(binding.tabs, binding.pager, (tab, position) -> tab.setText(titles.get(position))).attach();
-        setCurrentPage();
-    }
-
-    private void setCurrentPage() {
-        for (int i = 0; i < episodes.size(); i++) {
-            if (episodes.get(i).isSelected()) {
-                binding.pager.setCurrentItem(i / itemCount);
-                break;
-            }
+    private void buildRanges() {
+        binding.ranges.removeAllViews();
+        LayoutInflater inflater = LayoutInflater.from(requireContext());
+        for (int start = 0; start < shown.size(); start += RANGE_STEP) {
+            int from = start + 1;
+            int to = Math.min(start + RANGE_STEP, shown.size());
+            MaterialTextView chip = (MaterialTextView) inflater.inflate(R.layout.adapter_episode_range, binding.ranges, false);
+            chip.setText(from + "-" + to);
+            int target = start;
+            chip.setOnClickListener(view -> binding.recycler.scrollToPosition(target));
+            binding.ranges.addView(chip);
         }
     }
 
-    class PageAdapter extends FragmentStateAdapter {
-
-        public PageAdapter(@NonNull Fragment fragment) {
-            super(fragment);
-        }
-
-        @NonNull
-        @Override
-        public Fragment createFragment(int position) {
-            return EpisodeFragment.newInstance(spanCount, episodes.subList(position * itemCount, Math.min(position * itemCount + itemCount, episodes.size())));
-        }
-
-        @Override
-        public int getItemCount() {
-            return titles.size();
-        }
+    @Override
+    public void onItemClick(Episode item) {
+        ((EpisodeAdapter.OnClickListener) requireActivity()).onItemClick(item);
+        dismiss();
     }
 }

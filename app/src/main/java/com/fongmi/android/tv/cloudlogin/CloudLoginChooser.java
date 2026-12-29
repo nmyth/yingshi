@@ -1,5 +1,8 @@
 package com.fongmi.android.tv.cloudlogin;
 
+import com.github.catvod.rust.RustCore;
+import com.google.gson.Gson;
+
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
@@ -186,18 +189,25 @@ public final class CloudLoginChooser {
             root.setTag(STYLED, Boolean.TRUE);
             replace(root, items, index);
         }
-        if (SystemClock.elapsedRealtime() - lastPick < REPEAT_WINDOW_MS) return;
+        if (repeatBlocked(SystemClock.elapsedRealtime())) return;
         if (click(items.get(index))) lastPick = SystemClock.elapsedRealtime();
     }
 
     /** A drive that already has login data wins; otherwise the first option. */
     static int choose(List<String> labels, boolean quark, boolean baidu) {
+        int rust = RustCore.cloudChooseIndex(new Gson().toJson(labels), quark, baidu);
+        if (rust >= 0) return rust;
         for (int i = 0; i < labels.size(); i++) {
             String label = labels.get(i);
             if (quark && label.contains("夸")) return i;
             if (baidu && label.contains("嘟嘟")) return i;
         }
         return 0;
+    }
+
+    private static boolean repeatBlocked(long now) {
+        int rust = RustCore.cloudRepeatBlocked(lastPick, now, REPEAT_WINDOW_MS);
+        return rust >= 0 ? rust == 1 : now - lastPick < REPEAT_WINDOW_MS;
     }
 
     /**

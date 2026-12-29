@@ -7,6 +7,7 @@ import android.text.TextUtils;
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.ui.base.ViewType;
+import com.github.catvod.rust.RustCore;
 import com.google.gson.annotations.SerializedName;
 
 public class Style implements Parcelable {
@@ -39,6 +40,13 @@ public class Style implements Parcelable {
     }
 
     public static Style get(int land, int circle, float ratio) {
+        float[] rust = RustCore.cardStyle(land, circle, ratio);
+        if (rust != null && rust.length == 2) {
+            int kind = (int) rust[0];
+            if (kind == 1) return new Style("rect", rust[1]);
+            if (kind == 2) return new Style("oval", rust[1]);
+            if (kind == 0) return null;
+        }
         if (land == 1) return new Style("rect", ratio == 0 ? 1.33f : ratio);
         if (circle == 1) return new Style("oval", ratio == 0 ? 1.0f : ratio);
         return null;

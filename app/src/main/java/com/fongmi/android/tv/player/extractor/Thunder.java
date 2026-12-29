@@ -9,6 +9,7 @@ import com.fongmi.android.tv.exception.ExtractException;
 import com.fongmi.android.tv.utils.Download;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.UrlUtil;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Crypto;
 import com.github.catvod.utils.Path;
 import com.xunlei.downloadlib.XLTaskHelper;
@@ -75,6 +76,8 @@ public class Thunder implements Source.Extractor {
         private static final Pattern PATTERN = Pattern.compile("(magnet|thunder|ed2k):.*");
 
         public static boolean match(String url) {
+            int rust = RustCore.extractorThunder(url);
+            if (rust >= 0) return rust == 1;
             return PATTERN.matcher(url).find() || isTorrent(url);
         }
 

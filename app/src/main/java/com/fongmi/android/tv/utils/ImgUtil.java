@@ -28,11 +28,14 @@ import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.impl.CustomTarget;
 import com.fongmi.android.tv.server.Server;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Crypto;
 import com.github.catvod.utils.Json;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.net.HttpHeaders;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 
 import java.util.Locale;
 import java.util.Map;
@@ -134,9 +137,26 @@ public class ImgUtil {
     }
 
     public static Object getUrl(String url) {
-        String param = null;
         url = UrlUtil.convert(PosterUrl.normalize(url));
         if (url.startsWith("data:")) return url;
+        String rust = RustCore.imageRequest(url);
+        if (rust != null) {
+            try {
+                JsonObject data = Json.parse(rust).getAsJsonObject();
+                String target = data.get("url").getAsString();
+                if (TextUtils.isEmpty(target)) return null;
+                LazyHeaders.Builder builder = new LazyHeaders.Builder();
+                for (Map.Entry<String, JsonElement> entry : data.getAsJsonObject("headers").entrySet())
+                    builder.setHeader(entry.getKey(), entry.getValue().getAsString());
+                return new GlideUrl(target, builder.build());
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return getUrlJava(url);
+    }
+
+    private static Object getUrlJava(String url) {
+        String param = null;
         LazyHeaders.Builder builder = new LazyHeaders.Builder();
         builder.setHeader(HttpHeaders.USER_AGENT, "Mozilla/5.0");
         // Douban's poster CDN expects a browser referer. Apply only to its own host.
@@ -174,6 +194,16 @@ public class ImgUtil {
     }
 
     private static Image decode(String url) {
+        String rust = RustCore.imageData(url);
+        if (rust != null) {
+            try {
+                JsonObject data = Json.parse(rust).getAsJsonObject();
+                if (!data.has("mime") || !data.has("payload")) return null;
+                byte[] bytes = Base64.decode(data.get("payload").getAsString(), Base64.DEFAULT);
+                return bytes.length == 0 ? null : new Image(data.get("mime").getAsString(), bytes);
+            } catch (RuntimeException ignored) {
+            }
+        }
         try {
             int comma = url.indexOf(',');
             if (comma == -1) return null;

@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.player.effect.audio;
 
+import com.github.catvod.rust.RustCore;
+
 import java.util.Arrays;
 
 public final class AudioEffectBands {
@@ -37,11 +39,17 @@ public final class AudioEffectBands {
         return centerFrequencies[index];
     }
 
+    int[] copyCenterFrequencies() {
+        return Arrays.copyOf(centerFrequencies, centerFrequencies.length);
+    }
+
     public short clamp(int level) {
         return (short) Math.clamp(level, minLevel, maxLevel);
     }
 
     public short snapToStep(int level, int stepSize) {
+        int rust = RustCore.audioBandSnapToStep(level, minLevel, maxLevel, stepSize);
+        if (rust != Integer.MIN_VALUE) return (short) rust;
         int clamped = clamp(level);
         if (stepSize <= 0) return (short) clamped;
         int steps = Math.round((clamped - minLevel) / (float) stepSize);

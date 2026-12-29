@@ -8,6 +8,7 @@ import com.fongmi.android.tv.server.Nano;
 import com.fongmi.android.tv.server.impl.Process;
 import com.fongmi.android.tv.utils.FileUtil;
 import com.fongmi.android.tv.utils.Formatters;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Path;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -156,7 +157,8 @@ public class Local implements Process {
     }
 
     private static String requireName(String name) {
-        if (name == null || name.isEmpty() || name.equals(".") || name.equals("..") || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf('\0') >= 0) throw new IllegalArgumentException("Invalid file name");
+        int rust = RustCore.localValidName(name);
+        if (rust >= 0 ? rust != 1 : name == null || name.isEmpty() || name.equals(".") || name.equals("..") || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf('\0') >= 0) throw new IllegalArgumentException("Invalid file name");
         return name;
     }
 
@@ -208,6 +210,8 @@ public class Local implements Process {
 
     private static boolean isLoopback(IHTTPSession session) {
         String address = session.getRemoteIpAddress();
+        int rust = RustCore.localLoopbackAddress(address);
+        if (rust >= 0) return rust == 1;
         return address != null && (address.startsWith("127.") || address.equals("::1") || address.equals("0:0:0:0:0:0:0:1"));
     }
 
@@ -232,6 +236,10 @@ public class Local implements Process {
         public static HttpRange from(long fileLen, Map<String, String> headers, String etag) {
             String rangeHeader = headers.get("range");
             String ifRange = headers.get("if-range");
+            long[] rust = RustCore.httpRange(fileLen, rangeHeader, ifRange, etag);
+            if (rust != null && rust.length == 5) {
+                return new HttpRange(rust[0], rust[1], rust[2], rust[3] == 1, rust[4] == 1);
+            }
             if (ifRange != null && !ifRange.equals(etag)) rangeHeader = null;
             if (rangeHeader == null || !rangeHeader.startsWith("bytes=")) return new HttpRange(0, fileLen - 1, fileLen, true, false);
             String range = rangeHeader.substring(6).trim();

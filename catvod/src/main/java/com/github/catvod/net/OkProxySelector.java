@@ -1,15 +1,20 @@
 package com.github.catvod.net;
 
 import com.github.catvod.bean.Proxy;
+import com.github.catvod.rust.RustCore;
 import com.github.catvod.utils.Util;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 
 import java.io.IOException;
 import java.net.Authenticator;
 import java.net.ProxySelector;
 import java.net.SocketAddress;
 import java.net.URI;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -17,11 +22,15 @@ public class OkProxySelector extends ProxySelector {
 
     private final List<Proxy> proxy;
     private final ProxySelector system;
+    private final Map<String, Integer> matches;
     private volatile int generation;
+    private volatile String rulesJson;
     private boolean authSet;
 
     public OkProxySelector() {
         proxy = new CopyOnWriteArrayList<>();
+        matches = new HashMap<>();
+        rulesJson = "[]";
         system = ProxySelector.getDefault();
         Authenticator.setDefault(new ProxyAuthenticator(this));
     }
@@ -31,12 +40,14 @@ public class OkProxySelector extends ProxySelector {
         items.forEach(Proxy::init);
         proxy.addAll(items);
         proxy.sort(null);
+        rebuildRules();
     }
 
     public synchronized void clear() {
         Authenticator.setDefault(null);
         generation++;
         proxy.clear();
+        rebuildRules();
     }
 
     public List<Proxy> getProxy() {
@@ -62,10 +73,40 @@ public class OkProxySelector extends ProxySelector {
         return new Policy(uri, item, proxies, system, generation);
     }
 
-    Proxy find(URI uri) {
+    synchronized Proxy find(URI uri) {
         if (uri == null || uri.getHost() == null || "127.0.0.1".equals(uri.getHost())) return null;
-        for (Proxy item : proxy) for (String host : item.getHosts()) if (Util.containOrMatch(uri.getHost(), host)) return item;
-        return null;
+        String host = uri.getHost();
+        Integer cached = matches.get(host);
+        if (cached == null) {
+            int index = RustCore.findProxy(host, rulesJson);
+            if (index == RustCore.PROXY_UNAVAILABLE) index = findJava(host);
+            cached = index;
+            if (matches.size() > 512) matches.clear();
+            matches.put(host, cached);
+        }
+        return cached >= 0 && cached < proxy.size() ? proxy.get(cached) : null;
+    }
+
+    private int findJava(String host) {
+        for (int index = 0; index < proxy.size(); index++) {
+            for (String pattern : proxy.get(index).getHosts()) {
+                if (Util.containOrMatch(host, pattern)) return index;
+            }
+        }
+        return -1;
+    }
+
+    private void rebuildRules() {
+        JsonArray rules = new JsonArray();
+        for (Proxy item : proxy) {
+            JsonObject rule = new JsonObject();
+            JsonArray hosts = new JsonArray();
+            for (String host : item.getHosts()) hosts.add(host);
+            rule.add("hosts", hosts);
+            rules.add(rule);
+        }
+        rulesJson = rules.toString();
+        matches.clear();
     }
 
     @Override

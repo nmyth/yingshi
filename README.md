@@ -39,8 +39,8 @@
 
 | 安装包 | 适用设备 |
 | --- | --- |
-| `YingShiCang-<版本>-tv-arm64-v8a.apk` | 大多数电视、盒子（64 位） |
-| `YingShiCang-<版本>-tv-armeabi-v7a.apk` | 较老的 32 位电视、盒子 |
+| `yingshi-<版本>-tv-arm64-v8a.apk` | 大多数电视、盒子（64 位） |
+| `yingshi-<版本>-tv-armeabi-v7a.apk` | 较老的 32 位电视、盒子 |
 
 - 最低 Android 7.0（API 24）。不确定选哪个时先装 `arm64-v8a`，提示无法安装再换 `armeabi-v7a`。
 - Release 提供电视版安装包，手机、平板也可以直接安装使用；手机版界面（`mobile`）目前需要从源码构建。

@@ -6,6 +6,7 @@ import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.diagnostics.DeviceId;
 import com.fongmi.android.tv.diagnostics.DeviceReport;
 import com.fongmi.android.tv.diagnostics.DiagnosticLog;
+import com.github.catvod.rust.RustCore;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -51,12 +52,14 @@ public final class CrashLogUpload {
         int done;
         try { done = Integer.parseInt(new String(Files.readAllBytes(marker.toPath()), StandardCharsets.US_ASCII).trim()); }
         catch (Exception e) { done = 0; }
-        if (done >= MAX_ATTEMPTS) {
+        int next = RustCore.crashUploadNextAttempt(done);
+        if (next == -2) next = done >= MAX_ATTEMPTS ? -1 : done + 1;
+        if (next < 0) {
             marker.delete();
             return -1;
         }
-        try (FileOutputStream out = new FileOutputStream(marker)) { out.write(String.valueOf(done + 1).getBytes(StandardCharsets.US_ASCII)); }
+        try (FileOutputStream out = new FileOutputStream(marker)) { out.write(String.valueOf(next).getBytes(StandardCharsets.US_ASCII)); }
         catch (Exception ignored) {}
-        return done + 1;
+        return next;
     }
 }

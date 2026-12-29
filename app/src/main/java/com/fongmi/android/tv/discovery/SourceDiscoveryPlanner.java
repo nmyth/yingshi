@@ -1,5 +1,11 @@
 package com.fongmi.android.tv.discovery;
 
+import com.github.catvod.rust.RustCore;
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -13,6 +19,8 @@ import java.util.regex.Pattern;
 
 /** Maps canonical UI choices only to ids and values actually declared by a source. */
 public final class SourceDiscoveryPlanner {
+    private static final Gson GSON = new Gson();
+
     public record Choice(String label, String value, boolean adultDeclared) {
         public Choice { label = clean(label); value = clean(value); }
         public Choice(String label, String value) { this(label, value, false); }
@@ -41,10 +49,38 @@ public final class SourceDiscoveryPlanner {
             this(categoryId, categoryName, extend, adult, mappedConstraints, false);
         }
     }
+    public static final class PlannedQuery {
+        public String categoryId, categoryName;
+        public Map<String, String> extend;
+        public boolean adult, itemKindRequired;
+        public Set<String> mappedConstraints;
+    }
     private static final Pattern YEAR = Pattern.compile("(?<!\\d)(?:18|19|20)\\d{2}(?!\\d)");
     private SourceDiscoveryPlanner() {}
 
     public static List<Query> plan(DiscoveryCatalog.State state, List<Category> categories, boolean adultSite) {
+        if (state == null || (state.tab != 4 && state.tab != 5) || categories == null) return List.of();
+        String json = RustCore.discoveryPlan(stateObject(state).toString(), categoriesJson(categories).toString(), adultSite);
+        if (json != null) {
+            try {
+                PlannedQuery[] planned = GSON.fromJson(json, PlannedQuery[].class);
+                if (planned != null) {
+                    List<Query> result = new ArrayList<>(planned.length);
+                    for (PlannedQuery query : planned) {
+                        if (query == null) continue;
+                        result.add(new Query(query.categoryId, query.categoryName,
+                                query.extend == null ? Map.of() : query.extend, query.adult,
+                                query.mappedConstraints == null ? Set.of() : query.mappedConstraints,
+                                query.itemKindRequired));
+                    }
+                    return List.copyOf(result);
+                }
+            } catch (RuntimeException ignored) { /* Use the Java planner below. */ }
+        }
+        return planJava(state, categories, adultSite);
+    }
+
+    private static List<Query> planJava(DiscoveryCatalog.State state, List<Category> categories, boolean adultSite) {
         if (state == null || (state.tab != 4 && state.tab != 5) || categories == null) return List.of();
         boolean adult = !state.value("content").isEmpty();
         if (!adult && adultSite) return List.of();
@@ -105,6 +141,21 @@ public final class SourceDiscoveryPlanner {
     public static boolean accepts(DiscoveryCatalog.State state, Query query, String typeName, String tags,
                                   String year, String area) {
         if (state == null || query == null || (state.tab != 4 && state.tab != 5)) return false;
+        JsonObject input = new JsonObject();
+        input.add("state", stateObject(state));
+        input.add("query", queryObject(query));
+        input.addProperty("typeName", clean(typeName));
+        input.addProperty("tags", clean(tags));
+        input.addProperty("year", clean(year));
+        input.addProperty("area", clean(area));
+        int rust = RustCore.discoveryAccept(input.toString());
+        if (rust >= 0) return rust == 1;
+        return acceptsJava(state, query, typeName, tags, year, area);
+    }
+
+    private static boolean acceptsJava(DiscoveryCatalog.State state, Query query, String typeName, String tags,
+                                       String year, String area) {
+        if (state == null || query == null || (state.tab != 4 && state.tab != 5)) return false;
         boolean adult = !state.value("content").isEmpty();
         boolean adultItem = DiscoveryContentGate.isAdult(typeName, tags);
         if (!adult && (query.adult() || adultItem)) return false;
@@ -137,6 +188,139 @@ public final class SourceDiscoveryPlanner {
         if (!selectedYear.isEmpty() && !clean(year).isEmpty() && !yearMatches(selectedYear, year)) return false;
         if (!selectedYear.isEmpty() && !query.mappedConstraints().contains("year") && !yearMatches(selectedYear, year)) return false;
         return state.value("platform").isEmpty() || query.mappedConstraints().contains("platform");
+    }
+
+    private static JsonObject stateObject(DiscoveryCatalog.State state) {
+        JsonObject values = new JsonObject();
+        for (DiscoveryCatalog.Group group : DiscoveryCatalog.groups(state.tab)) values.addProperty(group.key, state.value(group.key));
+        JsonObject object = new JsonObject();
+        object.addProperty("tab", state.tab);
+        object.add("values", values);
+        return object;
+    }
+
+    private static JsonArray categoriesJson(List<Category> categories) {
+        JsonArray array = new JsonArray();
+        for (Category category : categories) {
+            if (category == null) continue;
+            JsonObject item = new JsonObject();
+            item.addProperty("id", category.id());
+            item.addProperty("name", category.name());
+            item.addProperty("adultDeclared", category.adultDeclared());
+            JsonArray facets = new JsonArray();
+            for (Facet facet : category.facets()) {
+                if (facet == null) continue;
+                JsonObject facetJson = new JsonObject();
+                facetJson.addProperty("key", facet.key());
+                facetJson.addProperty("label", facet.label());
+                facetJson.addProperty("initial", facet.initial());
+                JsonArray choices = new JsonArray();
+                for (Choice choice : facet.choices()) {
+                    if (choice == null) continue;
+                    JsonObject choiceJson = new JsonObject();
+                    choiceJson.addProperty("label", choice.label());
+                    choiceJson.addProperty("value", choice.value());
+                    choiceJson.addProperty("adultDeclared", choice.adultDeclared());
+                    choices.add(choiceJson);
+                }
+                facetJson.add("choices", choices);
+                facets.add(facetJson);
+            }
+            item.add("facets", facets);
+            array.add(item);
+        }
+        return array;
+    }
+
+    /** Parses either the native normalized catalog or the raw result shape used as a fallback. */
+    static List<Category> categoriesFromJson(String json) {
+        JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+        return root.has("categories") ? categoriesFromNormalized(root) : categoriesFromRaw(root);
+    }
+
+    private static List<Category> categoriesFromNormalized(JsonObject root) {
+        List<Category> categories = new ArrayList<>();
+        JsonArray nodes = root.has("categories") ? root.getAsJsonArray("categories") : new JsonArray();
+        for (var element : nodes) {
+            if (element == null || !element.isJsonObject()) continue;
+            JsonObject node = element.getAsJsonObject();
+            List<Facet> facets = new ArrayList<>();
+            JsonArray facetNodes = node.has("facets") ? node.getAsJsonArray("facets") : new JsonArray();
+            for (var facetElement : facetNodes) {
+                if (facetElement == null || !facetElement.isJsonObject()) continue;
+                JsonObject facetNode = facetElement.getAsJsonObject();
+                List<Choice> choices = new ArrayList<>();
+                JsonArray choiceNodes = facetNode.has("choices") ? facetNode.getAsJsonArray("choices") : new JsonArray();
+                for (var choiceElement : choiceNodes) {
+                    if (choiceElement == null || !choiceElement.isJsonObject()) continue;
+                    JsonObject choiceNode = choiceElement.getAsJsonObject();
+                    choices.add(new Choice(text(choiceNode, "label"), text(choiceNode, "value"),
+                            flag(choiceNode, "adultDeclared")));
+                }
+                facets.add(new Facet(text(facetNode, "key"), text(facetNode, "label"),
+                        text(facetNode, "initial"), choices));
+            }
+            categories.add(new Category(text(node, "id"), text(node, "name"), facets,
+                    flag(node, "adultDeclared")));
+        }
+        return List.copyOf(categories);
+    }
+
+    private static List<Category> categoriesFromRaw(JsonObject root) {
+        List<Category> categories = new ArrayList<>();
+        JsonArray types = root.has("types") ? root.getAsJsonArray("types") : new JsonArray();
+        for (var element : types) {
+            if (element == null || !element.isJsonObject()) continue;
+            JsonObject node = element.getAsJsonObject();
+            String id = text(node, "id");
+            if (id.isEmpty() || flag(node, "folder")) continue;
+            List<Facet> facets = new ArrayList<>();
+            JsonArray filterNodes = node.has("filters") ? node.getAsJsonArray("filters") : new JsonArray();
+            for (var filterElement : filterNodes) {
+                if (filterElement == null || !filterElement.isJsonObject()) continue;
+                JsonObject filterNode = filterElement.getAsJsonObject();
+                String key = text(filterNode, "key");
+                if (key.isEmpty()) continue;
+                List<Choice> choices = new ArrayList<>();
+                JsonArray choiceNodes = filterNode.has("choices") ? filterNode.getAsJsonArray("choices") : new JsonArray();
+                for (var choiceElement : choiceNodes) {
+                    if (choiceElement == null || !choiceElement.isJsonObject()) continue;
+                    JsonObject choiceNode = choiceElement.getAsJsonObject();
+                    choices.add(new Choice(text(choiceNode, "label"), text(choiceNode, "value"),
+                            flag(choiceNode, "adultDeclared")));
+                }
+                facets.add(new Facet(key, text(filterNode, "name"), text(filterNode, "init"), choices));
+            }
+            categories.add(new Category(id, text(node, "name"), facets, flag(node, "adultDeclared")));
+        }
+        return List.copyOf(categories);
+    }
+
+    private static String text(JsonObject node, String key) {
+        var value = node.get(key);
+        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()
+                ? value.getAsString() : "";
+    }
+
+    private static boolean flag(JsonObject node, String key) {
+        var value = node.get(key);
+        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()
+                && value.getAsBoolean();
+    }
+
+    private static JsonObject queryObject(Query query) {
+        JsonObject object = new JsonObject();
+        object.addProperty("categoryId", query.categoryId());
+        object.addProperty("categoryName", query.categoryName());
+        JsonObject extend = new JsonObject();
+        query.extend().forEach(extend::addProperty);
+        object.add("extend", extend);
+        object.addProperty("adult", query.adult());
+        object.addProperty("itemKindRequired", query.itemKindRequired());
+        JsonArray mapped = new JsonArray();
+        query.mappedConstraints().forEach(mapped::add);
+        object.add("mappedConstraints", mapped);
+        return object;
     }
 
     private static boolean categoryKind(DiscoveryCatalog.State state, String name, boolean adult) {
@@ -287,6 +471,10 @@ public final class SourceDiscoveryPlanner {
                 || DiscoveryContentGate.isAdultAgeChoice(facet.key(), facet.label(), choice.label(), choice.value());
     }
     private static boolean matchesText(String selected, String... labels) {
+        java.util.List<String> values = new java.util.ArrayList<>();
+        for (String label : labels) if (label != null) values.add(label);
+        int rust = RustCore.discoveryMatchesText(selected, GSON.toJson(values));
+        if (rust >= 0) return rust == 1;
         for (String label : labels) {
             if (textEquivalent(selected, label)) return true;
             for (String part : clean(label).split("[,，/|;；\\s]+")) if (textEquivalent(selected, part)) return true;
@@ -294,6 +482,10 @@ public final class SourceDiscoveryPlanner {
         return false;
     }
     private static boolean hasGenre(String... labels) {
+        java.util.List<String> values = new java.util.ArrayList<>();
+        for (String label : labels) if (label != null) values.add(label);
+        int rust = RustCore.discoveryHasGenre(GSON.toJson(values));
+        if (rust >= 0) return rust == 1;
         Set<String> genres = Set.of("喜剧", "爱情", "动作", "科幻", "动画", "悬疑", "犯罪", "惊悚", "冒险", "音乐", "历史", "奇幻",
                 "恐怖", "战争", "传记", "歌舞", "武侠", "灾难", "西部", "剧情", "古装", "家庭", "真人秀", "脱口秀");
         for (String label : labels) for (String part : clean(label).split("[,，/|;；\\s]+"))
@@ -301,6 +493,8 @@ public final class SourceDiscoveryPlanner {
         return false;
     }
     private static boolean textEquivalent(String a, String b) {
+        int rust = RustCore.discoveryTextEquivalent(a, b);
+        if (rust >= 0) return rust == 1;
         return !normalized(a).isEmpty() && genre(normalized(a)).equals(genre(normalized(b)));
     }
     private static String genre(String value) {
@@ -320,8 +514,14 @@ public final class SourceDiscoveryPlanner {
             case "music" -> "音乐"; default -> text;
         };
     }
-    private static boolean regionEquivalent(String a, String b) { return region(a).equals(region(b)) && !region(a).isEmpty(); }
+    private static boolean regionEquivalent(String a, String b) {
+        int rust = RustCore.discoveryRegionEquivalent(a, b);
+        if (rust >= 0) return rust == 1;
+        return region(a).equals(region(b)) && !region(a).isEmpty();
+    }
     private static boolean regionMatches(String selected, String metadata) {
+        int rust = RustCore.discoveryRegionMatches(selected, metadata);
+        if (rust >= 0) return rust == 1;
         if (clean(metadata).isEmpty()) return false;
         for (String part : metadata.split("[,，/|;；\\s]+")) {
             String value = region(part), wanted = region(selected);
@@ -348,6 +548,8 @@ public final class SourceDiscoveryPlanner {
         };
     }
     private static String categoryRegion(String name) {
+        String rust = RustCore.discoveryCategoryRegion(name);
+        if (rust != null) return rust;
         for (String prefix : List.of("国产", "國產", "大陆", "大陸", "欧美", "歐美", "韩", "韓", "日", "港", "台", "美", "英"))
             if (name.startsWith(prefix) && DiscoveryContentGate.isTelevision(name))
                 return region(prefix.replace("國產", "国产").replace("大陸", "大陆")
@@ -355,11 +557,15 @@ public final class SourceDiscoveryPlanner {
         return "";
     }
     private static boolean yearEquivalent(String a, String b) {
+        int rust = RustCore.discoveryYearEquivalent(a, b);
+        if (rust >= 0) return rust == 1;
         if (normalized(a).equals(normalized(b))) return true;
         int[] left = yearRange(a), right = yearRange(b);
         return left != null && right != null && left[0] == right[0] && left[1] == right[1];
     }
     private static boolean yearMatches(String selected, String metadata) {
+        int rust = RustCore.discoveryYearMatches(selected, metadata);
+        if (rust >= 0) return rust == 1;
         int[] range = yearRange(selected);
         if (range == null) return false;
         Matcher matcher = YEAR.matcher(clean(metadata));
@@ -380,6 +586,8 @@ public final class SourceDiscoveryPlanner {
         return null;
     }
     private static boolean sortEquivalent(String selected, String label, String value) {
+        int rust = RustCore.discoverySortEquivalent(selected, label, value);
+        if (rust >= 0) return rust == 1;
         String text = normalized(label);
         return switch (selected) {
             case "U" -> text.matches(".*(?:热|熱門|人气|人氣|推荐|推薦|默认|默認).*" ) || Set.of("hits", "hit", "hot", "popularity").contains(normalized(value));
