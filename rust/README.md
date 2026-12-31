@@ -220,7 +220,7 @@ powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 
 ```powershell
 $env:JAVA_HOME='D:\Tools\jdk-21'
-.\gradlew.bat :app:assembleMobileDebug -PtestAbi=arm64-v8a
+.\gradlew.bat :app:assembleMobileDebug :app:assembleLeanbackDebug -PtestAbi=arm64-v8a
 ```
 
 ## Migration order

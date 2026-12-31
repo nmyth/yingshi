@@ -20,7 +20,7 @@
   <text x="40" y="128" class="h">发版（本机）</text>
   <rect x="40" y="140" width="250" height="100" rx="12" class="box"/>
   <text x="60" y="174" class="t">构建签名 APK</text>
-  <text x="60" y="200" class="s">assembleMobileRelease</text>
+  <text x="60" y="200" class="s">assembleLeanbackRelease</text>
   <text x="60" y="220" class="s">arm64-v8a + armeabi-v7a</text>
 
   <rect x="330" y="140" width="250" height="100" rx="12" class="box"/>

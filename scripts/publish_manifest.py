@@ -13,7 +13,7 @@ def main():
     p.add_argument("apk", type=pathlib.Path)
     p.add_argument("--aapt", required=True)
     p.add_argument("--url", required=True)
-    p.add_argument("--flavor", choices=["mobile"], required=True)
+    p.add_argument("--flavor", choices=["leanback", "mobile"], required=True)
     p.add_argument("--notes", default="")
     p.add_argument("--output", type=pathlib.Path, required=True)
     p.add_argument("--allow-local-test", action="store_true")

@@ -41,8 +41,19 @@ android {
     flavorDimensions = ["device"]
 
     productFlavors {
+        leanback {
+            dimension "device"
+        }
         mobile {
             dimension "device"
+        }
+    }
+
+    // The TV (leanback) build keeps its own launcher manifest but uses the mobile UI and settings.
+    sourceSets {
+        leanback {
+            java.srcDirs += ["src/mobile/java"]
+            res.srcDirs += ["src/mobile/res"]
         }
     }
 
@@ -158,8 +169,8 @@ dependencies {
     implementation libs.permissionx
     implementation libs.simple.xml
     implementation libs.textdrawable
-    mobileImplementation libs.biometric
-    mobileImplementation libs.zxing.android.embedded
+    implementation libs.biometric
+    implementation libs.zxing.android.embedded
     annotationProcessor libs.room.compiler
     annotationProcessor libs.eventbus.annotation.processor
     annotationProcessor libs.glide.compiler

@@ -12,7 +12,7 @@
 
 ## Releases
 
-- Current version is 3.7.1 / versionCode 127 (tag v3.7.1). Only mobile packages are published. Build and publishing steps: `docs/build.md`.
+- Current version is 3.7.1 / versionCode 127 (tag v3.7.1). Only TV (leanback) packages are published; the leanback build uses the mobile UI and settings. Phone (mobile) builds stay local. Build and publishing steps: `docs/build.md`.
 - Release notes keep `<!-- ysc-min-version: 2.1.0 -->` plus a `<!-- ysc-important: … -->` reason line, unchanged, by default: devices below 2.1.0 are forced to update. The app reads only the latest release body, so dropping the marker stops forcing. Never add, raise or drop it unless the user says that release is important; ask first.
 - A published version name is never reused (UpdateNotice.isNewer compares names); fixes go out as a new version.
 - Release with `python scripts/release.py check|build|publish` (user 2026-12-05; version from app/build.gradle; `docs/build.md`): `build` stops when signing or either address is missing and looks for both addresses in the packages; `publish` checks the notes' marker lines, creates the GitHub release and runs the mirror sync. LDPlayer comes between the two.
@@ -24,7 +24,7 @@
 
 ## Validation and device safety
 
-- Run checks appropriate to the change; avoid repeating completed builds/QA. `python scripts/check.py --offline` runs the mobile JVM tests, catvod's own tests (the shared HTTP client; added 2026-11-28), the mobile compile, the three service test roots (log receiver, Aliyun function, update mirror) and the release script's tests, and fails when this file is over 32 KiB: Codex reads no further and says nothing (2026-12-05: at 38.9 KB the cut fell in this section). Evidence and history go to `docs/开发记录.md`.
+- Run checks appropriate to the change; avoid repeating completed builds/QA. `python scripts/check.py --offline` runs the TV (leanback) JVM tests, catvod's own tests (the shared HTTP client; added 2026-11-28), the mobile compile, the three service test roots (log receiver, Aliyun function, update mirror) and the release script's tests, and fails when this file is over 32 KiB: Codex reads no further and says nothing (2026-12-05: at 38.9 KB the cut fell in this section). Evidence and history go to `docs/开发记录.md`.
 - `.github/workflows/check.yml` runs the same `scripts/check.py` on GitHub for pushes to main and every pull request (no secrets, no APK, no native libraries, no device). Keep it green; a CI pass is not device evidence. main requires this check before a merge, so a pull request that changes documentation only (Markdown, docs/) still gets a run: the job sees it and skips the build (2026-11-30). Never merge by overriding the rule.
 - Native MPV/FFmpeg libraries are built from `scripts/native/` in the local WSL (Ubuntu 24.04, user 2026-11-22; producer in WSL's own filesystem, not `/mnt/e`) as in `scripts/native/README.md`; `.github/workflows/native.yml` does the same by hand on GitHub and uploads the imported Media3 files as `media3-native`. Native updates take fixes only; mpv and mpv-android stay pinned until FongMi's Android rework settles (user 2026-11-22).
 - Media3 reaches the app as packages (user 2026-12-05), packed inside WSL beside the native build (user 2026-12-06: only this moved to WSL, the app is built on Windows): tree, JDK and SDK are under `~/ysc/media3` (`scripts/media3/wsl-setup.sh`); `python scripts/build_media3.py` on Windows hands the build to WSL and writes the packages to `media3.repo`, so AGP and Gradle here move on their own. Run it again after a native import or a change to the tree; `release.py check` refuses stale packages and ones without native libraries. The Media3 patch must give the tree releases are built from (it lacked the FFmpeg decoder's Java side until 2026-12-06).
@@ -36,7 +36,7 @@
 
 Each rule is a user decision or a fixed regression; `docs/开发记录.md` has the dates and evidence.
 
-### Home (mobile)
+### Home (leanback uses the mobile UI)
 
 - Nine tab entries, one focus node each. Focus resting on a tab opens it after 250ms (keys held across tabs open only the one they stop on); focus arriving from elsewhere stays on the tab it reached. OK on the open tab toggles filters; on 主页, which has none, it only returns to the top and reloads just an empty or failed page (user 2026-11-23); Back closes filters first. 20sp single-line labels in a 52dp row of 44dp tabs; every tab carries a fixed 10dp arrow drawable shown only when open and filterable, so widths never change; fitTabs shrinks all labels together, floor 75%; no underline on the open tab.
 - Up from the cards (list at its top) lands on the open tab; focus parked on 主页 by the history page does not reopen 主页.
@@ -92,7 +92,7 @@ Each rule is a user decision or a fixed regression; `docs/开发记录.md` has t
 - Exo: hardware decoders preferred when they support the profile even above their declared level; subtitles selected by default; the first supported audio track by default; AiDj next-episode preload on unless the user turned it off; media reads time out at 15s (30s for loopback plugin proxies).
 - Player controls (touch, CustomKeyDown): horizontal swipe seeks (deltaX * 50ms); vertical swipe on the left third adjusts brightness and on the right third adjusts volume; long press speeds up (长按倍速, default 2x and up); double tap toggles; fling up/down changes brightness; single tap shows/hides the controls. 片头/片尾 set in the first/second half per source and line, the label shows the result.
 - Touch on the full-screen video: no swipe volume; horizontal swipe seeks; holding the right third plays at 2x (user 2026-11-20; was 5x), the left third rewinds in real time, both showing the time.
-- Danmaku: a plain toggle that searches the playing episode when nothing is loaded; failed loads retried twice; a load is dropped after 60s. The source's own danmaku comes first (片源弹幕优先 is on unless the user switched it off; user 2026-11-29); the app's search is shown when the source has none, or when the source's comes back empty or fails. The search takes only the playing episode's item (its number, a drive file's number from its name, or its date for variety shows); results that are episodes and not this one mean no danmaku, never the first result. The TV-only danmaku overrides (top-quarter cap, 12s minimum, 1.3x size) were removed with the leanback flavor.
+- Danmaku: a plain toggle that searches the playing episode when nothing is loaded; failed loads retried twice; a load is dropped after 60s. The source's own danmaku comes first (片源弹幕优先 is on unless the user switched it off; user 2026-11-29); the app's search is shown when the source has none, or when the source's comes back empty or fails. The search takes only the playing episode's item (its number, a drive file's number from its name, or its date for variety shows); results that are episodes and not this one mean no danmaku, never the first result. The TV-only danmaku overrides (top-quarter cap, 12s minimum, 1.3x size) were removed; the leanback build uses the mobile UI and danmaku settings.
 
 ### Plugins and sources
 

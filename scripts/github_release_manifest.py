@@ -1,4 +1,4 @@
-"""Verify the two signed mobile APKs and write a GitHub Release aggregate manifest.
+"""Verify the two signed TV APKs and write a GitHub Release aggregate manifest.
 
 This only reads APKs and writes the requested local JSON file. It does not build,
 rename APKs, upload assets or publish a release. Python 3.10+ and Android SDK
@@ -87,8 +87,8 @@ def inspect(apk, abi, aapt, signer, java):
             f"Use a formal x.y.z versionName, without v or prerelease suffix: {version}")
     require(minimum >= 23, f"Unsupported minSdk in {apk.name}: {minimum}")
     require("application-debuggable" not in badging, f"Debuggable APK cannot be released: {apk.name}")
-    require(re.search(r"^launchable-activity:", badging, re.MULTILINE),
-            f"APK does not expose the mobile launcher: {apk.name}")
+    require(re.search(r"^leanback-launchable-activity:", badging, re.MULTILINE),
+            f"APK does not expose the TV launcher: {apk.name}")
     require(re.findall(r"'([^']+)'", native[1]) == [abi],
             f"Expected only {abi} in aapt native-code: {apk.name}")
     with zipfile.ZipFile(apk) as archive:
@@ -118,8 +118,8 @@ def inspect(apk, abi, aapt, signer, java):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--arm64", type=Path, required=True, help="Signed mobile arm64-v8a APK")
-    parser.add_argument("--armv7", type=Path, required=True, help="Signed mobile armeabi-v7a APK")
+    parser.add_argument("--arm64", type=Path, required=True, help="Signed TV arm64-v8a APK")
+    parser.add_argument("--armv7", type=Path, required=True, help="Signed TV armeabi-v7a APK")
     parser.add_argument("--output", type=Path, required=True, help="Destination named release-manifest.json")
     parser.add_argument("--sdk", type=Path, help="Android SDK root; defaults to ANDROID_HOME/ANDROID_SDK_ROOT")
     parser.add_argument("--aapt", type=Path, help="Explicit aapt executable (optional)")
@@ -139,7 +139,7 @@ def main():
         require(packages[0][0] == packages[1][0], "Both APKs must have the same versionName, versionCode and minSdk")
         version, code, minimum = packages[0][0]
         value = dict(schemaVersion=1, versionName=version, versionCode=code,
-                     applicationId=APPLICATION_ID, flavor="mobile", minSdk=minimum,
+                     applicationId=APPLICATION_ID, flavor="leanback", minSdk=minimum,
                      packages=[entry for _, entry in packages],
                      releaseUrl=f"{REPOSITORY}/releases/tag/v{version}", publishedToRemote=False)
         args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -150,7 +150,7 @@ def main():
             stream.write(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
         require(args.overwrite or not args.output.exists(), "Output appeared during verification; refusing to replace it")
         temporary.replace(args.output)
-        print(f"Verified mobile {version} / code {code}, minSdk {minimum}, both ARM ABIs")
+        print(f"Verified TV {version} / code {code}, minSdk {minimum}, both ARM ABIs")
         print(args.output.resolve())
         print(f"Upload this manifest and both original APKs to a formal v{version} Release; mark it Latest.")
     except (ValueError, OSError, subprocess.TimeoutExpired, zipfile.BadZipFile) as error:

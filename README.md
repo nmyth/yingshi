@@ -43,7 +43,7 @@
 | `yingshi-<版本>-tv-armeabi-v7a.apk` | 较老的 32 位电视、盒子 |
 
 - 最低 Android 7.0（API 24）。不确定选哪个时先装 `arm64-v8a`，提示无法安装再换 `armeabi-v7a`。
-- Release 提供电视版安装包，手机、平板也可以直接安装使用；手机版界面（`mobile`）目前需要从源码构建。
+- Release 提供电视版安装包（`leanback`，使用手机版界面和设置），手机、平板也可以直接安装使用；手机版（`mobile`）可另从源码构建。
 - 新版本可直接覆盖安装，站源、历史、收藏和网盘登录状态都会保留。
 - 应用内更新以本仓库的 GitHub 最新 Release 为准：3.6.11 起先问发布者的更新镜像（同一个 Release 的副本），连不上再问 GitHub；更早的版本只连 GitHub。有新版本时主页快捷按钮「设置」后面出现一个更新图标，点它打开更新窗口并自动开始下载；也可以在 设置 › 关于与更新 › 版本更新 查看更新内容后再下载。下载后校验版本、大小、SHA-256 和签名，再交给系统安装。
 
@@ -109,7 +109,7 @@
 
 | 目录 | 内容 |
 | --- | --- |
-| `app` | 应用本体；`mobile` 为手机版，`main` 为共用代码 |
+| `app` | 应用本体；`leanback` 为电视版（使用手机版界面和设置），`mobile` 为手机版，`main` 为共用代码 |
 | `catvod` / `quickjs` / `chaquo` | Java、JavaScript、Python 站源插件的运行环境 |
 | `scripts` | 依赖准备、统一检查、模拟器验证、发版脚本和清单生成 |
 | `service` | 日志接收服务；更新镜像的同步脚本（把 GitHub Release 复制到 Cloudflare R2） |
@@ -120,7 +120,8 @@
 ```bash
 python scripts/prepare_media.py      # 下载并校验 Media3 1.11.1 源码和本项目补丁
 python scripts/check.py              # JVM 测试、手机版编译和服务端测试
-./gradlew :app:assembleMobileDebug # 手机版调试包
+./gradlew :app:assembleLeanbackDebug # 电视版调试包
+./gradlew :app:assembleMobileDebug   # 手机版调试包
 ```
 
 正式包需要配置签名。环境配置、模拟器验证、签名和 GitHub 发版流程见[构建说明](docs/build.md)；原生播放器（MPV / FFmpeg）的重编步骤见 [scripts/native/README.md](scripts/native/README.md)。
